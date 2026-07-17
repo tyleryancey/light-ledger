@@ -45,7 +45,7 @@ import dev.tyler.lightledger.ui.history.HistoryScreen
 import dev.tyler.lightledger.ui.review.ReviewScreen
 import dev.tyler.lightledger.ui.settings.SettingsScreen
 import dev.tyler.lightledger.ui.shared.LedgerFormat
-import java.time.YearMonth
+import dev.tyler.lightledger.ui.shared.collectSyncJobState
 
 @InitialScreen
 class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeViewModel>(sealedActivity) {
@@ -87,28 +87,19 @@ class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeVi
         // keeps the last terminal WorkInfo, so without this guard the very first emission on
         // a fresh cold Home open could fire a spurious reload for a sync that didn't just run.
         LaunchedEffect(Unit) {
-            var sawActiveSync = false
-            LightWork.observe(lightContext, SIMPLEFIN_SYNC_JOB_KEY).collect { jobState ->
-                when (jobState) {
-                    is LightJobState.Enqueued, is LightJobState.Running -> {
-                        sawActiveSync = true
-                        syncing = true
-                    }
-                    is LightJobState.Succeeded -> {
-                        if (sawActiveSync) {
-                            viewModel.reload()
-                        }
-                        syncing = false
-                    }
-                    else -> syncing = false
-                }
-            }
+            collectSyncJobState(
+                LightWork.observe(lightContext, SIMPLEFIN_SYNC_JOB_KEY),
+                onActive = { syncing = true },
+                onSucceeded = { viewModel.reload(); syncing = false },
+                onFailed = { syncing = false },
+                onIdle = { syncing = false },
+            )
         }
 
         LightTheme(colors = themeColors) {
             Column(modifier = Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
                 LightTopBar(
-                    center = LightTopBarCenter.Text(monthTitle(state.month)),
+                    center = LightTopBarCenter.Text(LedgerFormat.monthTitle(state.month)),
                     modifier = Modifier.padding(bottom = 0.5f.gridUnitsAsDp()),
                 )
 
@@ -200,8 +191,6 @@ class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeVi
         }
     }
 }
-
-private fun monthTitle(month: YearMonth): String = month.month.name.take(3) + " " + month.year
 
 // M3b-features: per-currency lines — when spend spans more than one currency, Home still shows
 // only the primary (largest-absolute-spend) currency's total; per-currency breakdown rows are

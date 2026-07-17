@@ -41,14 +41,23 @@ sealed interface SettleOp {
  * `confirmReview(newId, categoryId)` in the runner.
  */
 object PendingSettle {
+    /** A pending row is eligible for settle reconciliation once it's this many days old relative to
+     *  the sync's epoch day. Single owner of the window: [SimpleFinSyncRunner] reads it to build the
+     *  stale-row query so the fetch and this filter agree (CLAUDE-light-ledger.md §6.2.6). */
+    const val AGE_DAYS = 5L
+
+    /** A stale pending row's settled replacement is searched for within this many days of the
+     *  pending row's posted day (query and in-memory filter share this single value). */
+    const val WINDOW_DAYS = 4L
+
     fun plan(
         pending: List<TxnRef>,
         settledCandidates: List<TxnRef>,
         fetchedExternalIds: Set<String>,
         fetchStartEpochDay: Long,
         syncEpochDay: Long,
-        ageDays: Long = 5,
-        windowDays: Long = 4,
+        ageDays: Long = AGE_DAYS,
+        windowDays: Long = WINDOW_DAYS,
     ): List<SettleOp> {
         // Mutable pool: a settled candidate is removed once it's consumed by a MigrateThenDelete,
         // so a second pending row can never migrate onto the same settled row.

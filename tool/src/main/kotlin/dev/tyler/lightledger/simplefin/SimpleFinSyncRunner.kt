@@ -4,19 +4,6 @@ import dev.tyler.lightledger.data.LedgerRepository
 import dev.tyler.lightledger.data.TxnRef
 import kotlinx.coroutines.CancellationException
 
-/** Cross-source dedup candidates are probed within this many days of the incoming txn's
- * posted day (a bank's SIMPLEFIN post date and a manually-entered date rarely land on the
- * exact same day). */
-private const val CROSS_SOURCE_WINDOW_DAYS = 1L
-
-/** A pending row is eligible for pending-settle reconciliation once it's this many days old
- * relative to the current sync's epoch day (CLAUDE-light-ledger.md §6.2.6). */
-private const val PENDING_AGE_DAYS = 5L
-
-/** A stale pending row's settled replacement is searched for within this many days of the
- * pending row's own posted day. */
-private const val PENDING_WINDOW_DAYS = 4L
-
 /**
  * Outcome of one [SimpleFinSyncRunner.sync] pass: the number of brand-new transactions
  * inserted, plus any non-fatal `errors` SimpleFIN reported alongside a 200 (subscription
@@ -74,6 +61,8 @@ class SimpleFinSyncRunner(
      * brand-new inserts across all accounts. */
     private suspend fun applyAccounts(accountSet: AccountSet, fetchStartEpochDay: Long, syncEpochDay: Long): Int {
         var insertedCount = 0
+        // Rules are global (not account-scoped), so fetch them once for the whole pass.
+        val rules = repo.listRules()
         for (account in accountSet.accounts) {
             // Same dbId feeds the mapper's dedup-hash inputs AND the lookups below — the
             // hash must be computed against the account's *local* row id, not its external
@@ -85,8 +74,6 @@ class SimpleFinSyncRunner(
                 repo.findTransactionByExternal(dbId, txn.externalId)?.let { txn.externalId to it }
             }.toMap()
 
-            val rules = repo.listRules()
-
             // SyncEngine.plan's dedupLookup is a plain (non-suspend) function type, so the
             // suspend repo call must happen out here, before plan() runs, and be handed to the
             // lambda as a synchronous map lookup. Keyed by externalId (unique within one
@@ -97,8 +84,8 @@ class SimpleFinSyncRunner(
             val crossSourceCandidatesByExternalId: Map<String, List<TxnRef>> = mapped.associate { txn ->
                 txn.externalId to repo.findCrossSourceDedupCandidates(
                     txn.amountMinor,
-                    txn.postedEpochDay - CROSS_SOURCE_WINDOW_DAYS,
-                    txn.postedEpochDay + CROSS_SOURCE_WINDOW_DAYS,
+                    txn.postedEpochDay - SyncEngine.CROSS_SOURCE_WINDOW_DAYS,
+                    txn.postedEpochDay + SyncEngine.CROSS_SOURCE_WINDOW_DAYS,
                 )
             }
 
@@ -146,16 +133,19 @@ class SimpleFinSyncRunner(
             // reconciles the stale pending row against the new settled one so the ledger doesn't
             // keep a visible duplicate or orphan the user's category on the pending row.
             val fetchedExternalIds = mapped.map { it.externalId }.toSet()
-            val stale = repo.listStalePendingExternal(dbId, syncEpochDay - PENDING_AGE_DAYS)
+            val stale = repo.listStalePendingExternal(dbId, syncEpochDay - PendingSettle.AGE_DAYS)
             val candidates = stale.flatMap { p ->
                 repo.findSettledMatches(
                     dbId,
                     p.amountMinor,
-                    p.postedEpochDay - PENDING_WINDOW_DAYS,
-                    p.postedEpochDay + PENDING_WINDOW_DAYS,
+                    p.postedEpochDay - PendingSettle.WINDOW_DAYS,
+                    p.postedEpochDay + PendingSettle.WINDOW_DAYS,
                 )
             }.distinctBy { it.id }
-            val settleOps = PendingSettle.plan(stale, candidates, fetchedExternalIds, fetchStartEpochDay, syncEpochDay)
+            val settleOps = PendingSettle.plan(
+                stale, candidates, fetchedExternalIds, fetchStartEpochDay, syncEpochDay,
+                PendingSettle.AGE_DAYS, PendingSettle.WINDOW_DAYS,
+            )
 
             for (op in settleOps) {
                 when (op) {

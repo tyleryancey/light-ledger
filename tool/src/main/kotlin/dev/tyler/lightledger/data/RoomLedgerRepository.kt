@@ -21,15 +21,25 @@ class RoomLedgerRepository private constructor(
     private val ruleDao = database.ruleDao()
     private val seedMutex = Mutex()
 
-    override suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
-        seedMutex.withLock {
-            if (accountDao.count() == 0) {
-                accountDao.insert(AccountEntity(name = "Cash", kind = AccountKind.MANUAL, currency = DEFAULT_CURRENCY))
-            }
-            if (categoryDao.count() == 0) {
-                DEFAULT_CATEGORIES.forEachIndexed { index, name ->
-                    categoryDao.insert(CategoryEntity(name = name, sortOrder = index))
+    // Seeding runs at most once per process, but ensureSeeded() is called on every screen show —
+    // short-circuit on a volatile flag instead of re-issuing two COUNT queries each time.
+    @Volatile
+    private var seeded = false
+
+    override suspend fun ensureSeeded() {
+        if (seeded) return
+        withContext(Dispatchers.IO) {
+            seedMutex.withLock {
+                if (seeded) return@withLock
+                if (accountDao.count() == 0) {
+                    accountDao.insert(AccountEntity(name = "Cash", kind = AccountKind.MANUAL, currency = DEFAULT_CURRENCY))
                 }
+                if (categoryDao.count() == 0) {
+                    DEFAULT_CATEGORIES.forEachIndexed { index, name ->
+                        categoryDao.insert(CategoryEntity(name = name, sortOrder = index))
+                    }
+                }
+                seeded = true
             }
         }
     }

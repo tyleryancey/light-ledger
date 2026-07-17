@@ -29,6 +29,7 @@ import com.thelightphone.sdk.ui.LightThemeTokens
 import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.thelightphone.sdk.ui.gridUnitsAsDp
+import dev.tyler.lightledger.data.Category
 import dev.tyler.lightledger.data.LedgerRepository
 import dev.tyler.lightledger.ui.shared.AmountKeypad
 import dev.tyler.lightledger.ui.shared.CategoryGrid
@@ -131,8 +132,8 @@ private fun AmountStep(
 
 @Composable
 private fun CategoryStep(
-    categories: List<dev.tyler.lightledger.data.Category>,
-    onSelect: (dev.tyler.lightledger.data.Category) -> Unit,
+    categories: List<Category>,
+    onSelect: (Category) -> Unit,
     onBack: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {

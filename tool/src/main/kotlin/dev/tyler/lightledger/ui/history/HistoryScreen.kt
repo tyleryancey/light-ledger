@@ -85,7 +85,7 @@ private fun ListContent(
     Column(modifier = Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
         LightTopBar(
             leftButton = LightBarButton.LightIcon(icon = LightIcons.BACK, onClick = onPreviousMonth),
-            center = LightTopBarCenter.Text(monthTitle(month)),
+            center = LightTopBarCenter.Text(LedgerFormat.monthTitle(month)),
             rightButton = LightBarButton.LightIcon(icon = LightIcons.ARROW_RIGHT, onClick = onNextMonth),
             modifier = Modifier.padding(bottom = 1f.gridUnitsAsDp()),
         )
@@ -145,5 +145,3 @@ private fun DetailContent(
         )
     }
 }
-
-private fun monthTitle(month: YearMonth): String = month.month.name.take(3) + " " + month.year

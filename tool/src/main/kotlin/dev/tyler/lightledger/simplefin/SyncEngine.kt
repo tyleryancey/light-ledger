@@ -20,7 +20,11 @@ data class SyncPlan(val ops: List<SyncEngine.SyncOp>)
  * run as a separate pass over already-persisted rows, not inside this per-fetch decision.
  */
 object SyncEngine {
-    private const val CROSS_SOURCE_WINDOW_DAYS = 1L
+    /** Cross-source dedup candidates are probed/filtered within this many days of the incoming txn's
+     *  posted day (a bank's SIMPLEFIN post date and a manual entry rarely land on the exact same
+     *  day). Single owner of the window: [SimpleFinSyncRunner] reads it to build the DB query so the
+     *  fetch radius and this in-memory re-filter can't drift apart. */
+    const val CROSS_SOURCE_WINDOW_DAYS = 1L
 
     sealed class SyncOp {
         data class Insert(
@@ -73,13 +77,14 @@ object SyncEngine {
             // Stored hash stays account-scoped (persisted on Insert below) — only the
             // *lookup* is account-agnostic, via dedupLookup(txn) below.
             val dedupHash = DedupHash.compute(accountId, txn.postedEpochDay, txn.amountMinor, txn.payee)
+            val incomingNormalizedPayee = DedupHash.normalizePayee(txn.payee)
 
             val crossSourceMatch = dedupLookup(txn)
                 .filter { it.source != TransactionSource.SIMPLEFIN }
                 .filter { abs(it.postedEpochDay - txn.postedEpochDay) <= CROSS_SOURCE_WINDOW_DAYS }
                 // The lookup is now amount+day only (account-agnostic), so a hash match no
                 // longer implies identical normalized payee — re-check it explicitly.
-                .filter { DedupHash.normalizePayee(it.payee) == DedupHash.normalizePayee(txn.payee) }
+                .filter { DedupHash.normalizePayee(it.payee) == incomingNormalizedPayee }
                 .minWithOrNull(
                     compareBy(
                         { abs(it.postedEpochDay - txn.postedEpochDay) },

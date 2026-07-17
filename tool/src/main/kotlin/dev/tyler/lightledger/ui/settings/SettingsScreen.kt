@@ -13,7 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import com.thelightphone.sdk.LightJobState
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightWork
 import com.thelightphone.sdk.SealedLightActivity
@@ -33,6 +32,7 @@ import dev.tyler.lightledger.data.LedgerRepository
 import dev.tyler.lightledger.data.SIMPLEFIN_PERIODIC_JOB_KEY
 import dev.tyler.lightledger.data.SIMPLEFIN_SYNC_JOB_KEY
 import dev.tyler.lightledger.ui.categories.CategoriesScreen
+import dev.tyler.lightledger.ui.shared.collectSyncJobState
 import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.delay
 
@@ -68,23 +68,13 @@ class SettingsScreen(
         // failure or revoked SimpleFIN credential — see LedgerJobs.kt) surfaces a calm
         // "reconnect" prompt that persists (no auto-clear) until the next sync attempt.
         LaunchedEffect(Unit) {
-            var sawActiveSync = false
-            LightWork.observe(lightContext, SIMPLEFIN_SYNC_JOB_KEY).collect { jobState ->
-                when (jobState) {
-                    is LightJobState.Enqueued, is LightJobState.Running -> {
-                        sawActiveSync = true
-                        syncStatusText = "syncing…"
-                    }
-                    is LightJobState.Succeeded -> if (sawActiveSync) {
-                        viewModel.reload()
-                        syncStatusText = "synced"
-                    }
-                    is LightJobState.Failed -> if (sawActiveSync) {
-                        syncStatusText = "Sync failed — reconnect"
-                    }
-                    else -> syncStatusText = null
-                }
-            }
+            collectSyncJobState(
+                LightWork.observe(lightContext, SIMPLEFIN_SYNC_JOB_KEY),
+                onActive = { syncStatusText = "syncing…" },
+                onSucceeded = { viewModel.reload(); syncStatusText = "synced" },
+                onFailed = { syncStatusText = "Sync failed — reconnect" },
+                onIdle = { syncStatusText = null },
+            )
         }
 
         LaunchedEffect(syncStatusText) {
