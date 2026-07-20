@@ -25,7 +25,7 @@ interface LedgerRepository {
     suspend fun upsertSimpleFinAccount(externalId: String, name: String, currency: String): Long
 
     /** Look up an existing row already linked to this account+externalId (idempotent re-sync). */
-    suspend fun findTransactionByExternal(accountId: Long, externalId: String): TxnRef?
+    suspend fun findTransactionByExternal(externalId: String): TxnRef?
 
     /** Insert a brand-new externally sourced (SIMPLEFIN) transaction; returns the new id. */
     suspend fun insertExternalTransaction(

@@ -121,7 +121,7 @@ class ReviewViewModelTest {
         assertEquals("Old Store", vm.uiState.value.item?.payee)
         assertEquals(1, vm.uiState.value.remaining)
         assertTrue(repository.listReviewInbox().any { it.id == skippedId })
-        assertEquals(TransactionStatus.NEEDS_REVIEW, repository.findTransactionByExternal(accountId, "txn-new")?.status)
+        assertEquals(TransactionStatus.NEEDS_REVIEW, repository.findTransactionByExternal("txn-new")?.status)
     }
 
     @Test fun onBackPressedDoesNotConsumeEvent() {

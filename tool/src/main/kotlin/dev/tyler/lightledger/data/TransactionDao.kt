@@ -46,8 +46,12 @@ internal interface TransactionDao {
     @Query("SELECT COUNT(*) FROM transactions WHERE status = 'NEEDS_REVIEW'")
     fun countNeedsReview(): Int
 
-    @Query("SELECT * FROM transactions WHERE accountId = :accountId AND externalId = :externalId LIMIT 1")
-    fun findByExternalId(accountId: Long, externalId: String): TransactionEntity?
+    /** Account-agnostic: an externalId (the bank's globally-unique txn id) resolves to its row
+     *  regardless of account. A cross-source link adopts the id onto a MANUAL row on a *different*
+     *  account, so the next sync must still re-find it here — else the settled/revised txn, which
+     *  no longer matches the ±1-day cross-source window, would insert as a duplicate. */
+    @Query("SELECT * FROM transactions WHERE externalId = :externalId LIMIT 1")
+    fun findByExternalId(externalId: String): TransactionEntity?
 
     @Query(
         "SELECT t.id AS id, t.postedEpochDay AS postedEpochDay, t.amountMinor AS amountMinor, " +
@@ -109,12 +113,13 @@ internal interface TransactionDao {
     ): List<TransactionEntity>
 
     /**
-     * Account-agnostic cross-source dedup candidates: any non-SIMPLEFIN row (MANUAL/CSV) matching
-     * amount and within a posted-day window, regardless of which account it lives on. Excludes
-     * SIMPLEFIN rows so a bank import never cross-links against another bank import.
+     * Account-agnostic cross-source dedup candidates: any UNLINKED non-SIMPLEFIN row (MANUAL/CSV)
+     * matching amount and within a posted-day window, regardless of which account it lives on.
+     * `externalId IS NULL` excludes rows already cross-source-linked in a prior sync (they've adopted
+     * a bank externalId), so a second incoming txn can never re-claim an already-linked row.
      */
     @Query(
-        "SELECT * FROM transactions WHERE source != 'SIMPLEFIN' " +
+        "SELECT * FROM transactions WHERE source != 'SIMPLEFIN' AND externalId IS NULL " +
             "AND amountMinor = :amountMinor AND postedEpochDay BETWEEN :minEpochDay AND :maxEpochDay",
     )
     fun findCrossSourceCandidateRows(

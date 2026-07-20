@@ -177,8 +177,8 @@ class FakeLedgerRepository : LedgerRepository {
         return id
     }
 
-    override suspend fun findTransactionByExternal(accountId: Long, externalId: String): TxnRef? =
-        transactions.firstOrNull { it.accountId == accountId && it.externalId == externalId }?.toTxnRef()
+    override suspend fun findTransactionByExternal(externalId: String): TxnRef? =
+        transactions.firstOrNull { it.externalId == externalId }?.toTxnRef()
 
     override suspend fun insertExternalTransaction(
         accountId: Long,
@@ -317,6 +317,7 @@ class FakeLedgerRepository : LedgerRepository {
         maxEpochDay: Long,
     ): List<TxnRef> = transactions.filter {
         it.source != TransactionSource.SIMPLEFIN &&
+            it.externalId == null &&
             it.amountMinor == amountMinor &&
             it.postedEpochDay in minEpochDay..maxEpochDay
     }.map { it.toTxnRef() }

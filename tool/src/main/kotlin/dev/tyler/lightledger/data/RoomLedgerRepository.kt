@@ -154,9 +154,9 @@ class RoomLedgerRepository private constructor(
         }
     }
 
-    override suspend fun findTransactionByExternal(accountId: Long, externalId: String): TxnRef? =
+    override suspend fun findTransactionByExternal(externalId: String): TxnRef? =
         withContext(Dispatchers.IO) {
-            transactionDao.findByExternalId(accountId, externalId)?.toTxnRef()
+            transactionDao.findByExternalId(externalId)?.toTxnRef()
         }
 
     override suspend fun insertExternalTransaction(

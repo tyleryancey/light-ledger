@@ -95,7 +95,7 @@ class SimpleFinSyncRunnerTest {
         runner.sync(ACCESS_URL, START_EPOCH_S, SYNC_EPOCH_DAY)
 
         val dbId = repo.upsertSimpleFinAccount(ACCOUNT_EXTERNAL_ID, "Checking", "USD")
-        val txn = assertNotNull(repo.findTransactionByExternal(dbId, "TRN-NEW-NO-RULE"))
+        val txn = assertNotNull(repo.findTransactionByExternal("TRN-NEW-NO-RULE"))
         assertEquals(TransactionStatus.NEEDS_REVIEW, txn.status)
         assertEquals(null, txn.categoryId)
     }
@@ -109,7 +109,7 @@ class SimpleFinSyncRunnerTest {
         runner.sync(ACCESS_URL, START_EPOCH_S, SYNC_EPOCH_DAY)
 
         val dbId = repo.upsertSimpleFinAccount(ACCOUNT_EXTERNAL_ID, "Checking", "USD")
-        val txn = assertNotNull(repo.findTransactionByExternal(dbId, "TRN-NEW-RULE"))
+        val txn = assertNotNull(repo.findTransactionByExternal("TRN-NEW-RULE"))
         assertEquals(TransactionStatus.CONFIRMED, txn.status)
         assertEquals(42L, txn.categoryId)
     }
@@ -134,7 +134,7 @@ class SimpleFinSyncRunnerTest {
 
         val outcome = runner.sync(ACCESS_URL, START_EPOCH_S, SYNC_EPOCH_DAY).getOrThrow()
 
-        val updated = assertNotNull(repo.findTransactionByExternal(dbId, "TRN-EXISTING"))
+        val updated = assertNotNull(repo.findTransactionByExternal("TRN-EXISTING"))
         assertEquals(existingId, updated.id)
         // Never touched by an update — must survive the sync unchanged.
         assertEquals(TransactionStatus.CONFIRMED, updated.status)
@@ -154,11 +154,11 @@ class SimpleFinSyncRunnerTest {
 
         runner.sync(ACCESS_URL, START_EPOCH_S, SYNC_EPOCH_DAY)
         val dbId = repo.upsertSimpleFinAccount(ACCOUNT_EXTERNAL_ID, "Checking", "USD")
-        assertNotNull(repo.findTransactionByExternal(dbId, "TRN-NEW-NO-RULE"))
+        assertNotNull(repo.findTransactionByExternal("TRN-NEW-NO-RULE"))
 
         repo.deleteSimpleFinData()
 
-        assertNull(repo.findTransactionByExternal(dbId, "TRN-NEW-NO-RULE"))
+        assertNull(repo.findTransactionByExternal("TRN-NEW-NO-RULE"))
     }
 
     @Test
@@ -210,7 +210,7 @@ class SimpleFinSyncRunnerTest {
             .getOrThrow()
 
         val dbId = repo.upsertSimpleFinAccount(ACCOUNT_EXTERNAL_ID, "Checking", "USD")
-        val oldId = assertNotNull(repo.findTransactionByExternal(dbId, "OLD")).id
+        val oldId = assertNotNull(repo.findTransactionByExternal("OLD")).id
         // User categorizes the pending row before it settles.
         repo.confirmReview(oldId, 55L)
 
@@ -243,7 +243,7 @@ class SimpleFinSyncRunnerTest {
             .sync(ACCESS_URL, fetchStartS, oldDay + 10)
             .getOrThrow()
 
-        val newTxn = assertNotNull(repo.findTransactionByExternal(dbId, "NEW"))
+        val newTxn = assertNotNull(repo.findTransactionByExternal("NEW"))
         assertEquals(TransactionStatus.CONFIRMED, newTxn.status)
         assertEquals(55L, newTxn.categoryId)
         assertNull(repo.getTransaction(oldId))
@@ -255,7 +255,6 @@ class SimpleFinSyncRunnerTest {
         repo.ensureSeeded()
         val categoryId = repo.listCategories().first().id
         val manualId = repo.addManualTransaction(amountMinor = -500L, payee = "Coffee Shop", categoryId = categoryId)
-        val manualAccountId = assertNotNull(repo.getTransaction(manualId)).accountId
         val manualDay = assertNotNull(repo.getTransaction(manualId)).postedEpochDay
 
         val accountSet = AccountSet(
@@ -285,8 +284,44 @@ class SimpleFinSyncRunnerTest {
 
         // No new row inserted — the existing MANUAL row adopted the externalId.
         assertEquals(0, outcome.newCount)
-        val linked = assertNotNull(repo.findTransactionByExternal(manualAccountId, "SFX-1"))
+        val linked = assertNotNull(repo.findTransactionByExternal("SFX-1"))
         assertEquals(manualId, linked.id)
+    }
+
+    @Test
+    fun reSyncingALinkedRowWithAShiftedDateDoesNotInsertADuplicate() = runTest {
+        val repo = FakeLedgerRepository()
+        repo.ensureSeeded()
+        val categoryId = repo.listCategories().first().id
+        val manualId = repo.addManualTransaction(amountMinor = -500L, payee = "Coffee Shop", categoryId = categoryId)
+        val manualDay = assertNotNull(repo.getTransaction(manualId)).postedEpochDay
+
+        fun feed(postedDay: Long, pending: Boolean) = AccountSet(
+            errors = emptyList(),
+            accounts = listOf(
+                SimpleFinAccount(
+                    id = ACCOUNT_EXTERNAL_ID, name = "Checking", currency = "USD",
+                    transactions = listOf(
+                        SimpleFinTransaction(
+                            id = "SFX-9", posted = epochSecondsAtNoon(postedDay), amount = "-5.00",
+                            description = "Coffee Shop", payee = null, memo = null, pending = pending,
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        // Sync 1: a pending bank txn matches the manual row (same amount/day/payee) -> link.
+        val link = SimpleFinSyncRunner(repo, FakeSimpleFinApi(Result.success(feed(manualDay, pending = true))))
+            .sync(ACCESS_URL, START_EPOCH_S, SYNC_EPOCH_DAY).getOrThrow()
+        assertEquals(0, link.newCount, "sync 1 links the manual row, inserts nothing")
+
+        // Sync 2: the bank re-posts the SAME externalId, settled, posted day shifted +3 days (OUTSIDE
+        // the +/-1 cross-source window). The linked row must be re-found by externalId and updated in
+        // place — NOT inserted as a duplicate (account-scoped external lookup was the bug).
+        val reSync = SimpleFinSyncRunner(repo, FakeSimpleFinApi(Result.success(feed(manualDay + 3, pending = false))))
+            .sync(ACCESS_URL, START_EPOCH_S, SYNC_EPOCH_DAY).getOrThrow()
+        assertEquals(0, reSync.newCount, "re-syncing a linked row with a shifted date must not duplicate it")
     }
 
     @Test
@@ -333,7 +368,7 @@ class SimpleFinSyncRunnerTest {
             .getOrThrow()
 
         val dbId = repo.upsertSimpleFinAccount(ACCOUNT_EXTERNAL_ID, "Checking", "USD")
-        assertNotNull(repo.findTransactionByExternal(dbId, "STILL-PENDING"))
+        assertNotNull(repo.findTransactionByExternal("STILL-PENDING"))
 
         // Re-fetch only 2 days later (< PENDING_AGE_DAYS) with the account now reporting no
         // transactions at all — "STILL-PENDING" vanished from the feed but hasn't aged yet.
@@ -347,6 +382,6 @@ class SimpleFinSyncRunnerTest {
             .sync(ACCESS_URL, fetchStartS, pendingDay + 2)
             .getOrThrow()
 
-        assertNotNull(repo.findTransactionByExternal(dbId, "STILL-PENDING"))
+        assertNotNull(repo.findTransactionByExternal("STILL-PENDING"))
     }
 }

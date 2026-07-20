@@ -71,7 +71,7 @@ class SimpleFinSyncRunner(
             val mapped = SimpleFinMapper.toMappedTransactions(account)
 
             val externalById: Map<String, TxnRef> = mapped.mapNotNull { txn ->
-                repo.findTransactionByExternal(dbId, txn.externalId)?.let { txn.externalId to it }
+                repo.findTransactionByExternal(txn.externalId)?.let { txn.externalId to it }
             }.toMap()
 
             // SyncEngine.plan's dedupLookup is a plain (non-suspend) function type, so the

@@ -128,13 +128,13 @@ class LedgerRepositoryContractTest {
             dedupHash = "hash-1",
         )
 
-        val found = repo.findTransactionByExternal(accountId, "txn-1")
+        val found = repo.findTransactionByExternal("txn-1")
         assertNotNull(found)
         assertEquals(id, found.id)
         assertEquals(-500L, found.amountMinor)
         assertEquals(TransactionStatus.NEEDS_REVIEW, found.status)
 
-        assertNull(repo.findTransactionByExternal(accountId, "no-such-txn"))
+        assertNull(repo.findTransactionByExternal("no-such-txn"))
     }
 
     @Test fun confirmReviewSetsConfirmedAndCategoryAndDropsFromInbox() = runTest {
@@ -158,7 +158,7 @@ class LedgerRepositoryContractTest {
         repo.confirmReview(id, category.id)
 
         assertTrue(repo.listReviewInbox().isEmpty())
-        val ref = repo.findTransactionByExternal(accountId, "txn-1")
+        val ref = repo.findTransactionByExternal("txn-1")
         assertEquals(TransactionStatus.CONFIRMED, ref?.status)
         assertEquals(category.id, ref?.categoryId)
     }
@@ -328,7 +328,7 @@ class LedgerRepositoryContractTest {
         repo.deleteSimpleFinData()
 
         assertNotNull(repo.getTransaction(manualId))
-        assertNull(repo.findTransactionByExternal(accountId, "txn-1"))
+        assertNull(repo.findTransactionByExternal("txn-1"))
         assertEquals(0, repo.needsReviewCount())
     }
 

@@ -25,7 +25,7 @@ Three compounding defects in one flow:
 
 **Fix direction:** consume candidates in-batch; add `externalId IS NULL` to the candidate query; make the external-id lookup account-agnostic; carry `pending` through `LinkCrossSource`.
 
-- [ ] **C1 fixed** — needs: two-incoming-vs-one-candidate test, and a two-sync re-presentation test with a shifted date/payee.
+- [x] **C1 fixed** — (a) in-batch candidate pool `0decee3`; (b) candidate query excludes already-linked rows + (c) account-agnostic external lookup, with a two-sync re-presentation test. Both failure modes covered.
 
 ---
 
