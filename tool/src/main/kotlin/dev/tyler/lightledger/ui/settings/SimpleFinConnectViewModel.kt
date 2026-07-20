@@ -9,10 +9,12 @@ import dev.tyler.lightledger.data.AccessUrlCipher
 import dev.tyler.lightledger.data.LedgerPreferences
 import dev.tyler.lightledger.simplefin.SimpleFinApi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class ConnectStatus { Idle, Connecting, Connected, Error }
 
@@ -48,8 +50,9 @@ class SimpleFinConnectViewModel(
      * any stage — a `claim` network/HTTP error, an AndroidKeyStore encrypt failure (e.g. a
      * `KeyPermanentlyInvalidatedException` after a lock-screen change), or a DataStore write
      * error — routes to [ConnectStatus.Error] rather than crashing `viewModelScope` or
-     * stranding the UI on "Connecting…". `CancellationException` is rethrown so structured
-     * concurrency (VM clear / screen leave) is preserved. The error copy is a fixed calm
+     * stranding the UI on "Connecting…". The claim → persist core runs [NonCancellable] so a
+     * screen-leave can't strand a spent single-use token; any `CancellationException` outside that
+     * core is still rethrown to preserve structured concurrency. The error copy is a fixed calm
      * string — the underlying throwable is never interpolated, so the token/Access URL can
      * never leak into a message. */
     fun submit(setupToken: String) {
@@ -60,9 +63,16 @@ class SimpleFinConnectViewModel(
         _uiState.value = ConnectUiState(status = ConnectStatus.Connecting)
         viewModelScope.launch {
             try {
-                val accessUrl = api.claim(trimmed).getOrThrow()
-                val blob = cipher.encryptToBase64(accessUrl)
-                dataStore.edit { it[LedgerPreferences.ACCESS_BLOB] = blob }
+                // The setup token is single-use: once claim() burns it, the resulting Access URL
+                // MUST be persisted even if the screen is popped mid-claim (which cancels
+                // viewModelScope). Run claim -> encrypt -> persist as NonCancellable so a leave
+                // can't strand a spent token with nothing saved; only the trailing UI update stays
+                // cancellable (harmless — a gone screen has no observer).
+                withContext(NonCancellable) {
+                    val accessUrl = api.claim(trimmed).getOrThrow()
+                    val blob = cipher.encryptToBase64(accessUrl)
+                    dataStore.edit { it[LedgerPreferences.ACCESS_BLOB] = blob }
+                }
                 _uiState.value = ConnectUiState(status = ConnectStatus.Connected)
             } catch (cancellation: CancellationException) {
                 throw cancellation

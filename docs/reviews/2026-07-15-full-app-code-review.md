@@ -40,7 +40,7 @@ The one-shot (`simplefin-sync`) and periodic (`simplefin-sync-periodic`) jobs ar
 ### H2 — Single-use SimpleFIN token claim runs in a cancellable scope
 `ui/settings/SimpleFinConnectViewModel.kt:61-66`. `submit()` runs claim → encrypt → `dataStore.edit` in `viewModelScope`; `goBack()` → `destroy()` → `viewModelStore.clear()` cancels it. A pop (incl. system back) or process death mid-claim **burns the single-use setup token** with nothing persisted and no error surfaced — the user must fetch a brand-new token.
 **Fix:** `withContext(NonCancellable)` around claim→persist (or a scope that outlives the screen).
-- [ ] **H2 fixed**
+- [x] **H2 fixed** — claim→persist wrapped in NonCancellable (inspection-verified; cancellation timing not deterministically unit-testable).
 
 ### H3 — Double-tap on the AddEntry category grid inserts duplicate transactions
 `ui/addentry/AddEntryViewModel.kt:66-76`. No in-flight/`saved` guard (contrast `SimpleFinConnectViewModel.submit`'s `Connecting` guard); `lightClickable` has no debounce or press feedback; `dedupHash` is a non-unique index. Two taps inside the insert latency → two identical rows (or two rows with *different* categories if the second tap hits another tile).
