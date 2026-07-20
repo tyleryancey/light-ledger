@@ -62,6 +62,11 @@ object SyncEngine {
         dedupLookup: (txn: MappedExternalTxn) -> List<TxnRef>,
         rules: List<CategoryRule>,
     ): SyncPlan {
+        // A candidate row can be linked at most once per plan: once an incoming txn adopts a
+        // manual/CSV row, a second same-amount/day/payee incoming txn must NOT link the same row
+        // (that would overwrite the first link via adoptExternalId and silently drop the second
+        // real transaction) — it falls through to Insert instead. Mirrors PendingSettle's pool.
+        val consumedIds = mutableSetOf<Long>()
         val ops = incoming.map { txn ->
             val existingByExternal = externalLookup(txn.externalId)
             if (existingByExternal != null) {
@@ -80,6 +85,7 @@ object SyncEngine {
             val incomingNormalizedPayee = DedupHash.normalizePayee(txn.payee)
 
             val crossSourceMatch = dedupLookup(txn)
+                .filter { it.id !in consumedIds }
                 .filter { it.source != TransactionSource.SIMPLEFIN }
                 .filter { abs(it.postedEpochDay - txn.postedEpochDay) <= CROSS_SOURCE_WINDOW_DAYS }
                 // The lookup is now amount+day only (account-agnostic), so a hash match no
@@ -93,6 +99,7 @@ object SyncEngine {
                 )
 
             if (crossSourceMatch != null) {
+                consumedIds += crossSourceMatch.id
                 return@map SyncOp.LinkCrossSource(
                     existingId = crossSourceMatch.id,
                     externalId = txn.externalId,

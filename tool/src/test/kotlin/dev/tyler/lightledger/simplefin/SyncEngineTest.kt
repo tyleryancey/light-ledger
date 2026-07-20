@@ -238,4 +238,31 @@ class SyncEngineTest {
         val op = assertIs<SyncEngine.SyncOp.LinkCrossSource>(plan.ops.single())
         assertEquals(20L, op.existingId)
     }
+
+    @Test fun twoIncomingTxnsShareOneCandidateOnlyOneLinksTheOtherInserts() {
+        // Two same-amount/day/payee bank charges (e.g. two identical coffees), but only ONE matching
+        // manual row exists. Without an in-batch consumed-candidate pool, both LinkCrossSource onto
+        // the same row (adoptExternalId twice, last-write-wins) and the second real charge is lost.
+        // Exactly one must link; the other must Insert as a new transaction.
+        val txn1 = mapped(externalId = "TRN-A", postedEpochDay = 19000L, amountMinor = -450L, payee = "Coffee Shop")
+        val txn2 = mapped(externalId = "TRN-B", postedEpochDay = 19000L, amountMinor = -450L, payee = "Coffee Shop")
+        val manualRow = TxnRef(
+            id = 30L, accountId = ACCOUNT_ID, source = TransactionSource.MANUAL,
+            status = TransactionStatus.CONFIRMED, categoryId = 7L, externalId = null,
+            postedEpochDay = 19000L, amountMinor = -450L, payee = "Coffee Shop", pendingExternal = false,
+        )
+        // The DB query returns the same single candidate for both incoming txns.
+        val dedupLookup: (MappedExternalTxn) -> List<TxnRef> = { listOf(manualRow) }
+
+        val plan = SyncEngine.plan(ACCOUNT_ID, listOf(txn1, txn2), noExternal, dedupLookup, noRules)
+
+        assertEquals(2, plan.ops.size)
+        val links = plan.ops.filterIsInstance<SyncEngine.SyncOp.LinkCrossSource>()
+        val inserts = plan.ops.filterIsInstance<SyncEngine.SyncOp.Insert>()
+        assertEquals(1, links.size, "exactly one txn links the single manual candidate")
+        assertEquals(30L, links.single().existingId)
+        assertEquals("TRN-A", links.single().externalId, "the first-listed txn claims the candidate")
+        assertEquals(1, inserts.size, "the second same-amount charge must be inserted, not lost")
+        assertEquals("TRN-B", inserts.single().externalId)
+    }
 }
