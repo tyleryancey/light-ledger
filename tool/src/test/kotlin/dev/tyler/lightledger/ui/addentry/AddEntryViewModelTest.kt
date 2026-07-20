@@ -80,6 +80,24 @@ class AddEntryViewModelTest {
         assertEquals("Coffee Shop", stored.payee)
     }
 
+    @Test fun selectCategoryTwiceInsertsOnlyOneTransaction() = runTest {
+        repository.ensureSeeded()
+        val vm = AddEntryViewModel(repository)
+        advanceUntilIdle()
+        vm.onDigit("4")
+        vm.onDecimal()
+        vm.onDigit("5")
+        vm.confirmAmount()
+        vm.confirmPayee("Coffee Shop")
+        val category = repository.listCategories().first()
+        // Two rapid taps before the first save coroutine runs (easy on the LP3 — no press feedback).
+        vm.selectCategory(category)
+        vm.selectCategory(category)
+        advanceUntilIdle()
+
+        assertEquals(1, repository.listTransactions(YearMonth.now()).size, "a double-tap must insert exactly one transaction")
+    }
+
     @Test fun backFromPayeeReturnsToAmountStep() = runTest {
         repository.ensureSeeded()
         val vm = AddEntryViewModel(repository)

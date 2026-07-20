@@ -45,7 +45,7 @@ The one-shot (`simplefin-sync`) and periodic (`simplefin-sync-periodic`) jobs ar
 ### H3 — Double-tap on the AddEntry category grid inserts duplicate transactions
 `ui/addentry/AddEntryViewModel.kt:66-76`. No in-flight/`saved` guard (contrast `SimpleFinConnectViewModel.submit`'s `Connecting` guard); `lightClickable` has no debounce or press feedback; `dedupHash` is a non-unique index. Two taps inside the insert latency → two identical rows (or two rows with *different* categories if the second tap hits another tile).
 **Fix:** synchronous `inFlight`/`saved` guard before launching.
-- [ ] **H3 fixed**
+- [x] **H3 fixed** — synchronous `saving` guard before the launch; `selectCategoryTwiceInsertsOnlyOneTransaction` (RED→GREEN).
 
 ### H4 — Watermark advances on a `200`-with-`errors` response → permanent transaction gap *(2/4)*
 `simplefin/LedgerJobs.kt:76-88`. `SYNC_START_EPOCH_S = nowS` is persisted on **any** `Result.success`, including when the bridge returned 200 + "needs reauthentication" and **no data** for that connection. A 10-day outage advances the watermark daily; after reconnect only the 7-day overlap is re-fetched, so the earlier outage days are **never fetched again**. Error text is surfaced; the data loss is silent.

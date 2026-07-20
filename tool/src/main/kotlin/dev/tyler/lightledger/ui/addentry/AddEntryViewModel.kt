@@ -24,6 +24,10 @@ class AddEntryViewModel(private val repository: LedgerRepository) : LightViewMod
     private val _uiState = MutableStateFlow(AddEntryUiState())
     val uiState: StateFlow<AddEntryUiState> = _uiState.asStateFlow()
 
+    // Guards the single-shot save against a double-tap (LightClickable has no debounce/feedback):
+    // set synchronously before launching, so a second tap before the insert completes is a no-op.
+    private var saving = false
+
     init {
         viewModelScope.launch {
             repository.ensureSeeded()
@@ -64,7 +68,9 @@ class AddEntryViewModel(private val repository: LedgerRepository) : LightViewMod
     }
 
     fun selectCategory(category: Category) {
+        if (saving || _uiState.value.saved) return
         val amountMinor = parsedAmountMinorOrNull() ?: return
+        saving = true
         viewModelScope.launch {
             repository.addManualTransaction(
                 amountMinor = -amountMinor,
