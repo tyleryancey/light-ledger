@@ -245,6 +245,11 @@ class RoomLedgerRepository private constructor(
             transactionDao.listStalePendingExternalRows(accountId, olderThanEpochDay).map { it.toTxnRef() }
         }
 
+    override suspend fun oldestStalePendingEpochDay(olderThanEpochDay: Long): Long? =
+        withContext(Dispatchers.IO) {
+            transactionDao.oldestStalePendingEpochDay(olderThanEpochDay)
+        }
+
     override suspend fun findSettledMatches(
         accountId: Long,
         amountMinor: Long,

@@ -88,6 +88,14 @@ interface LedgerRepository {
     /** Pending-external rows for [accountId] posted on/before [olderThanEpochDay] — feeds [dev.tyler.lightledger.simplefin.PendingSettle.plan]'s `pending` input. */
     suspend fun listStalePendingExternal(accountId: Long, olderThanEpochDay: Long): List<TxnRef>
 
+    /**
+     * Earliest posted-day among aged pending-external rows (posted on/before [olderThanEpochDay])
+     * across all accounts, or null if none. [dev.tyler.lightledger.simplefin.SimpleFinSyncRunner]
+     * uses it to widen the fetch window so a pending hold older than the incremental overlap is
+     * still covered by the fetch and can be reconciled instead of stranded as a phantom (I3).
+     */
+    suspend fun oldestStalePendingEpochDay(olderThanEpochDay: Long): Long?
+
     /** Settled (non-pending) rows for [accountId] matching [amountMinor] within [minEpochDay]..[maxEpochDay] — feeds [dev.tyler.lightledger.simplefin.PendingSettle.plan]'s `settledCandidates` input. */
     suspend fun findSettledMatches(
         accountId: Long,

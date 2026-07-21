@@ -38,8 +38,21 @@ class SimpleFinSyncRunner(
      * than thrown, so a transient DB error becomes Retry, not a permanent Error.
      */
     suspend fun sync(accessUrl: String, startEpochS: Long, syncEpochDay: Long): Result<SyncOutcome> {
-        val accountSet = api.fetch(accessUrl, startEpochS).getOrElse { return Result.failure(it) }
-        val fetchStartEpochDay = java.time.Instant.ofEpochSecond(startEpochS)
+        // Widen the fetch back to cover the oldest aged stale pending row, if any. The
+        // pending-settle pass can only reconcile a row the fetch window actually covers — outside
+        // it, an absent externalId can't be told apart from "still pending but out of range", so
+        // PendingSettle gates on `fetchCovered`. A hold that stays pending past the 7-day
+        // incremental overlap would otherwise never be reconciled, leaving a permanent phantom
+        // pending row alongside its double-counted settled re-post (I3). Widening re-runs the
+        // per-fetch pass over the older window too, but that's idempotent (UpdateExternalFields on
+        // already-linked rows, never touching categoryId/status).
+        val ageThresholdDay = syncEpochDay - PendingSettle.AGE_DAYS
+        val effectiveStartEpochS = repo.oldestStalePendingEpochDay(ageThresholdDay)
+            ?.let { oldestDay -> minOf(startEpochS, startOfDayEpochSeconds(oldestDay)) }
+            ?: startEpochS
+
+        val accountSet = api.fetch(accessUrl, effectiveStartEpochS).getOrElse { return Result.failure(it) }
+        val fetchStartEpochDay = java.time.Instant.ofEpochSecond(effectiveStartEpochS)
             .atZone(java.time.ZoneId.systemDefault())
             .toLocalDate()
             .toEpochDay()
@@ -162,3 +175,11 @@ class SimpleFinSyncRunner(
         return insertedCount
     }
 }
+
+/** Start-of-day epoch seconds for [epochDay] in the system zone — the widened fetch-start derived
+ *  from the oldest aged stale pending row. Midnight (rather than noon) guarantees the fetch covers
+ *  the whole of that day, so `fetchStartEpochDay` round-trips back to exactly [epochDay]. */
+private fun startOfDayEpochSeconds(epochDay: Long): Long =
+    java.time.LocalDate.ofEpochDay(epochDay)
+        .atStartOfDay(java.time.ZoneId.systemDefault())
+        .toEpochSecond()

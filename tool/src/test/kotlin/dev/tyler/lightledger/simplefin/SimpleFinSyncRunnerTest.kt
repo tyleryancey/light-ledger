@@ -27,14 +27,28 @@ private fun epochDayOf(epochSeconds: Long): Long =
 private fun epochSecondsAtNoon(epochDay: Long): Long =
     LocalDate.ofEpochDay(epochDay).atTime(12, 0).atZone(ZoneId.systemDefault()).toEpochSecond()
 
+/** Midnight (start of day) on [epochDay] in the system default zone — the widened fetch-start the
+ * runner derives from the oldest aged stale pending row (I3). */
+private fun epochSecondsAtStartOfDay(epochDay: Long): Long =
+    LocalDate.ofEpochDay(epochDay).atStartOfDay(ZoneId.systemDefault()).toEpochSecond()
+
 /** A fake [SimpleFinApi] that returns a canned [Result] and never touches the network.
  * [claim] is unused by these sync-orchestration tests (Task 10's connect flow owns that
  * path) but must be implemented to satisfy the interface. */
 private class FakeSimpleFinApi(private val result: Result<AccountSet>) : SimpleFinApi {
+    /** The startEpochS the runner last called fetch() with — lets a test assert the real fetch
+     *  window was widened to cover an aged stale pending row (I3), not merely the in-memory
+     *  reconciliation parameter. */
+    var lastStartEpochS: Long = -1L
+        private set
+
     override suspend fun claim(setupTokenBase64: String): Result<String> =
         Result.failure(UnsupportedOperationException("claim() is not exercised by SimpleFinSyncRunnerTest"))
 
-    override suspend fun fetch(accessUrl: String, startEpochS: Long): Result<AccountSet> = result
+    override suspend fun fetch(accessUrl: String, startEpochS: Long): Result<AccountSet> {
+        lastStartEpochS = startEpochS
+        return result
+    }
 }
 
 /**
@@ -322,6 +336,52 @@ class SimpleFinSyncRunnerTest {
         val reSync = SimpleFinSyncRunner(repo, FakeSimpleFinApi(Result.success(feed(manualDay + 3, pending = false))))
             .sync(ACCESS_URL, START_EPOCH_S, SYNC_EPOCH_DAY).getOrThrow()
         assertEquals(0, reSync.newCount, "re-syncing a linked row with a shifted date must not duplicate it")
+    }
+
+    @Test
+    fun agedPendingRowOlderThanTheOverlapIsStillReconciledByWideningTheFetch() = runTest {
+        val repo = FakeLedgerRepository()
+        val dbId = repo.upsertSimpleFinAccount(ACCOUNT_EXTERNAL_ID, "Checking", "USD")
+        val oldDay = 19_700L
+
+        // A pending row the user already categorized, posted 10 days before "today" — older than
+        // the 7-day incremental overlap below, so the un-widened fetch would never cover it.
+        val oldId = repo.insertExternalTransaction(
+            accountId = dbId, postedEpochDay = oldDay, amountMinor = -1234L, payee = "Grocery Store",
+            memo = "", categoryId = 55L, status = TransactionStatus.CONFIRMED,
+            externalId = "OLD", pendingExternal = true, dedupHash = "h-old",
+        )
+        // Its settled re-post already landed (same amount, +2 days, still uncategorized).
+        repo.insertExternalTransaction(
+            accountId = dbId, postedEpochDay = oldDay + 2, amountMinor = -1234L, payee = "Grocery Store Settled",
+            memo = "", categoryId = null, status = TransactionStatus.NEEDS_REVIEW,
+            externalId = "NEW", pendingExternal = false, dedupHash = "h-new",
+        )
+
+        // "today" is 10 days past the pending row; an incremental fetch starts only 7 days back, so
+        // an un-widened fetchStartEpochDay (oldDay+3) does NOT cover OLD (oldDay). The feed no
+        // longer lists OLD (the bank re-posted it as the already-persisted "NEW").
+        val syncDay = oldDay + 10
+        val overlapStartS = epochSecondsAtNoon(syncDay - 7)
+        val feedWithoutOld = AccountSet(
+            errors = emptyList(),
+            accounts = listOf(
+                SimpleFinAccount(id = ACCOUNT_EXTERNAL_ID, name = "Checking", currency = "USD", transactions = emptyList()),
+            ),
+        )
+        val api = FakeSimpleFinApi(Result.success(feedWithoutOld))
+
+        SimpleFinSyncRunner(repo, api).sync(ACCESS_URL, overlapStartS, syncDay).getOrThrow()
+
+        // Reconciled: the stale pending row is gone and its category migrated onto the settled row.
+        assertNull(repo.getTransaction(oldId))
+        val settled = assertNotNull(repo.findTransactionByExternal("NEW"))
+        assertEquals(TransactionStatus.CONFIRMED, settled.status)
+        assertEquals(55L, settled.categoryId)
+        // The REAL fetch was widened back to cover the oldest aged stale pending row — not merely
+        // the in-memory reconciliation window — so a still-pending old row can't be misread as
+        // "vanished" and wrongly deleted.
+        assertEquals(epochSecondsAtStartOfDay(oldDay), api.lastStartEpochS)
     }
 
     @Test

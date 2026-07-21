@@ -108,6 +108,13 @@ internal interface TransactionDao {
     )
     fun listStalePendingExternalRows(accountId: Long, olderThanEpochDay: Long): List<TransactionEntity>
 
+    /** Earliest posted-day among aged pending-external rows (<= [olderThanEpochDay]) across ALL
+     *  accounts, or null if none. Drives the reconciliation-fetch widening so a pending hold older
+     *  than the incremental overlap is still covered by the fetch window and can be reconciled (I3).
+     *  `pendingExternal = 1` already implies a SIMPLEFIN row, so no kind filter is needed. */
+    @Query("SELECT MIN(postedEpochDay) FROM transactions WHERE pendingExternal = 1 AND postedEpochDay <= :olderThanEpochDay")
+    fun oldestStalePendingEpochDay(olderThanEpochDay: Long): Long?
+
     /** Settled (non-pending) rows that could be a stale pending row's re-posted replacement. */
     @Query(
         "SELECT * FROM transactions WHERE accountId = :accountId AND pendingExternal = 0 " +

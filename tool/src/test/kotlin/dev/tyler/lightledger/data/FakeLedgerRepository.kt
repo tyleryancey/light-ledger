@@ -299,6 +299,13 @@ class FakeLedgerRepository : LedgerRepository {
             it.accountId == accountId && it.pendingExternal && it.postedEpochDay <= olderThanEpochDay
         }.map { it.toTxnRef() }
 
+    // Mirrors TransactionDao.oldestStalePendingEpochDay's "MIN(postedEpochDay) WHERE
+    // pendingExternal = 1 AND postedEpochDay <= :olderThanEpochDay" — account-agnostic, and
+    // MIN over no rows is NULL (minOfOrNull returns null on an empty list).
+    override suspend fun oldestStalePendingEpochDay(olderThanEpochDay: Long): Long? =
+        transactions.filter { it.pendingExternal && it.postedEpochDay <= olderThanEpochDay }
+            .minOfOrNull { it.postedEpochDay }
+
     // Mirrors TransactionDao.findSettledMatchRows' "accountId = :accountId AND pendingExternal = 0
     // AND amountMinor = :amountMinor AND postedEpochDay BETWEEN :minEpochDay AND :maxEpochDay"
     // (BETWEEN is inclusive on both ends, matched here by the `..` closed range).
