@@ -4,6 +4,7 @@ import dev.tyler.lightledger.domain.CategoryRule
 import dev.tyler.lightledger.domain.DedupHash
 import dev.tyler.lightledger.domain.LedgerMath
 import dev.tyler.lightledger.domain.PastConfirmation
+import androidx.room.withTransaction
 import dev.tyler.lightledger.domain.TransactionAmount
 import java.time.LocalDate
 import java.time.YearMonth
@@ -15,6 +16,7 @@ import kotlinx.coroutines.withContext
 class RoomLedgerRepository private constructor(
     database: LedgerDatabase,
 ) : LedgerRepository {
+    private val db = database
     private val accountDao = database.accountDao()
     private val transactionDao = database.transactionDao()
     private val categoryDao = database.categoryDao()
@@ -228,12 +230,18 @@ class RoomLedgerRepository private constructor(
         ruleDao.listEnabled().map { it.toDomain() }
     }
 
-    override suspend fun deleteSimpleFinData(): Unit = withContext(Dispatchers.IO) {
-        // Delete transactions first: the query targets accountId IN (SIMPLEFIN accounts),
-        // so the accounts must still exist when it runs.
-        transactionDao.deleteBySimpleFinAccounts()
-        accountDao.deleteSimpleFinAccounts()
-        Unit
+    override suspend fun deleteSimpleFinData() {
+        // Atomic clear: the two deletes must land as one transaction. Sync cancellation is
+        // cooperative, so an in-flight sync pass can still write; without a transaction it could
+        // insert a SIMPLEFIN row between these two deletes, leaving a row with a dangling accountId.
+        // That orphan is counted by countNeedsReview but hidden by the inbox INNER JOIN — a
+        // permanent "N to review" badge over an empty Review screen (I7).
+        db.withTransaction {
+            // Delete transactions first: the query targets accountId IN (SIMPLEFIN accounts),
+            // so the accounts must still exist when it runs.
+            transactionDao.deleteBySimpleFinAccounts()
+            accountDao.deleteSimpleFinAccounts()
+        }
     }
 
     override suspend fun listSimpleFinAccounts(): List<String> = withContext(Dispatchers.IO) {
