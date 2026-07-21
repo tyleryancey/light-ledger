@@ -1,5 +1,6 @@
 package dev.tyler.lightledger.simplefin
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
@@ -25,7 +26,10 @@ data class SimpleFinAccount(
 @Serializable
 data class SimpleFinTransaction(
     val id: String,
-    val posted: Long,
+    // posted is 0 for a pending txn (its real time is in transacted_at), and may be absent entirely
+    // for a malformed row — default 0 so one bad row never fails decode of the whole AccountSet.
+    val posted: Long = 0,
+    @SerialName("transacted_at") val transactedAt: Long? = null,
     val amount: String,
     val description: String = "",
     val payee: String? = null,

@@ -238,6 +238,36 @@ class SimpleFinDecodeTest {
     }
 
     @Test
+    fun pendingTransactionWithPostedZeroDatesFromTransactedAt() {
+        // Pending txns commonly carry posted:0 with the real time in transacted_at (review I4).
+        val json = """
+            {"accounts": [{"id": "A", "name": "Checking", "currency": "USD", "transactions": [
+                {"id": "P1", "posted": 0, "transacted_at": 1751846400, "amount": "-5.00", "description": "Coffee", "pending": true}
+            ]}]}
+        """.trimIndent()
+        val account = SimpleFinDecoder.decode(json).accounts.single()
+        val mapped = SimpleFinMapper.toMappedTransactions(account).single()
+        val expectedDay = Instant.ofEpochSecond(1751846400L).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
+        assertEquals(expectedDay, mapped.postedEpochDay, "posted:0 must fall back to transacted_at, not 1970")
+    }
+
+    @Test
+    fun missingPostedDecodesAndDatelessRowIsSkipped() {
+        // Absent `posted` must not brick decode of the whole AccountSet; a row with neither posted
+        // nor transacted_at has no placeable date and is dropped (not dated to 1970) (review I4).
+        val json = """
+            {"accounts": [{"id": "A", "name": "Checking", "currency": "USD", "transactions": [
+                {"id": "GOOD", "posted": 1751846400, "amount": "-1.00", "description": "Dated"},
+                {"id": "DATELESS", "amount": "-2.00", "description": "no posted, no transacted_at", "pending": true}
+            ]}]}
+        """.trimIndent()
+        val account = SimpleFinDecoder.decode(json).accounts.single() // must not throw on missing `posted`
+        val mapped = SimpleFinMapper.toMappedTransactions(account)
+        assertEquals(1, mapped.size, "the dateless row is skipped")
+        assertEquals("GOOD", mapped.single().externalId)
+    }
+
+    @Test
     fun missingPayeeFallsBackToDescriptionAndMemoDefaultsEmpty() {
         val account = SimpleFinDecoder.decode(FIXTURE_SINGLE_ACCOUNT).accounts.single()
         val mapped = SimpleFinMapper.toMappedTransactions(account)

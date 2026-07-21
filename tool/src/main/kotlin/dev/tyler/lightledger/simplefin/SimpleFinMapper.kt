@@ -17,10 +17,14 @@ data class MappedExternalTxn(
 
 object SimpleFinMapper {
     fun toMappedTransactions(account: SimpleFinAccount): List<MappedExternalTxn> =
-        account.transactions.map { txn ->
+        account.transactions.mapNotNull { txn ->
+            // posted is 0 for a pending txn (real time in transacted_at); a row with neither has no
+            // placeable date, so skip it rather than dating it to 1970 (a phantom no month view shows
+            // and the pending-settle pass can never reconcile).
+            val postedSeconds = txn.posted.takeIf { it > 0 } ?: txn.transactedAt ?: return@mapNotNull null
             MappedExternalTxn(
                 externalId = txn.id,
-                postedEpochDay = Instant.ofEpochSecond(txn.posted)
+                postedEpochDay = Instant.ofEpochSecond(postedSeconds)
                     .atZone(ZoneId.systemDefault())
                     .toLocalDate()
                     .toEpochDay(),
