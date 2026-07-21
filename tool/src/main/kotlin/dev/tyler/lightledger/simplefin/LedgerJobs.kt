@@ -21,6 +21,15 @@ private const val FIRST_SYNC_LOOKBACK_S = 60L * 24 * 3600
 private const val WATERMARK_OVERLAP_S = 7L * 24 * 3600
 
 /**
+ * Whether a successful sync should advance the data watermark (SYNC_START_EPOCH_S). It must NOT
+ * advance while the bridge reported per-account errors: on a 200-with-errors response the affected
+ * connection's transactions are withheld from the payload, so advancing the single global watermark
+ * would permanently skip an outage longer than [WATERMARK_OVERLAP_S] once the connection is fixed.
+ * Extracted from the @LightJob closure so this decision is unit-testable (the closure isn't).
+ */
+internal fun shouldAdvanceWatermark(outcome: SyncOutcome): Boolean = outcome.errors.isEmpty()
+
+/**
  * SimpleFIN sync job (CLAUDE-light-ledger.md §6.2, steps 1-7). Self-contained per the
  * `@LightJob` contract: builds its own repo from the [com.thelightphone.sdk.SealedLightContext]
  * it receives rather than closing over any app-level singleton.
@@ -74,16 +83,18 @@ val simpleFinSyncJob: LightJobHandler = { ctx, _ ->
             result.fold(
                 onSuccess = { outcome ->
                     ctx.dataStore.edit { mutablePrefs ->
+                        // A sync ran, so the opportunistic-staleness clock advances...
                         mutablePrefs[LedgerPreferences.LAST_SYNC_EPOCH_MS] = nowMs
-                        mutablePrefs[LedgerPreferences.SYNC_START_EPOCH_S] = nowS
-                        // outcome.errors is per-account "reauthenticate"/subscription-lapse
-                        // messaging from the bridge — surface it durably, and clear any stale
-                        // error once a sync comes back clean.
-                        if (outcome.errors.isNotEmpty()) {
+                        if (shouldAdvanceWatermark(outcome)) {
+                            // ...but the DATA watermark only advances on a clean sync; clear any stale error.
+                            mutablePrefs[LedgerPreferences.SYNC_START_EPOCH_S] = nowS
+                            mutablePrefs.remove(LedgerPreferences.LAST_ERROR)
+                        } else {
+                            // Bridge reported per-account errors (reauthenticate / subscription lapse) and
+                            // withheld that account's data — leave the watermark so the next sync re-fetches
+                            // the outage window instead of permanently skipping it. Surface the error durably.
                             mutablePrefs[LedgerPreferences.LAST_ERROR] =
                                 "Bridge says: " + outcome.errors.joinToString("; ")
-                        } else {
-                            mutablePrefs.remove(LedgerPreferences.LAST_ERROR)
                         }
                     }
                     LightJobResult.Success(mapOf("new" to outcome.newCount.toString()))

@@ -50,7 +50,7 @@ The one-shot (`simplefin-sync`) and periodic (`simplefin-sync-periodic`) jobs ar
 ### H4 — Watermark advances on a `200`-with-`errors` response → permanent transaction gap *(2/4)*
 `simplefin/LedgerJobs.kt:76-88`. `SYNC_START_EPOCH_S = nowS` is persisted on **any** `Result.success`, including when the bridge returned 200 + "needs reauthentication" and **no data** for that connection. A 10-day outage advances the watermark daily; after reconnect only the 7-day overlap is re-fetched, so the earlier outage days are **never fetched again**. Error text is surfaced; the data loss is silent.
 **Fix:** don't advance (or keep a per-account watermark) while `errors` is non-empty.
-- [ ] **H4 fixed**
+- [x] **H4 fixed** — extracted shouldAdvanceWatermark(outcome); watermark holds on a 200-with-errors sync (RED→GREEN). Addresses test-gap T1 for this decision.
 
 ---
 
