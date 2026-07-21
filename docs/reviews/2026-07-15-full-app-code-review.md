@@ -81,7 +81,7 @@ The one-shot (`simplefin-sync`) and periodic (`simplefin-sync-periodic`) jobs ar
 - [x] **N2** `HomeViewModel.reload()` stale-receiver clobbers `onShowTick` (`ui/home/HomeViewModel.kt:56-61`).
 - [x] **N3** Category add can double-fire (keyboard return + bottom-bar button) → duplicate categories (`ui/categories/CategoriesScreen.kt:59-63`); no name dedupe in `addCategory`.
 - [ ] **N4** Tapping a category row **silently archives it** — unlabeled, unconfirmed, no unarchive path (`ui/categories/CategoriesScreen.kt:82-85`).
-- [ ] **N5** No migration story: `version = 1, exportSchema = false`, no migrations and no destructive fallback (`data/LedgerDatabase.kt:14-15`). The first schema bump crashes existing installs; `csv_profiles` is frozen into v1 with no DAO.
+- [x] **N5** No migration story: `version = 1, exportSchema = false`, no migrations and no destructive fallback (`data/LedgerDatabase.kt:14-15`). The first schema bump crashes existing installs; `csv_profiles` is frozen into v1 with no DAO.
 - [ ] **N6** Latent CSV-import bugs (all currently unwired): `domain/CsvParser.kt:28-29` splits lines before quote parsing (RFC-4180 embedded newlines corrupt rows); `domain/AmountParser.kt:39` throws on `"1.234,56"`; `domain/ColumnMapper.kt:44-48` turns blank debit+credit rows into 0-amount transactions.
 
 ---
@@ -90,8 +90,8 @@ The one-shot (`simplefin-sync`) and periodic (`simplefin-sync-periodic`) jobs ar
 
 - [ ] **T1** The `@LightJob` handler has **zero coverage** — `simplefin/LedgerJobs.kt` (first-sync 60-day lookback vs 7-day overlap arithmetic `:64-66`, 4xx-vs-transient classification `:91-110`, LAST_ERROR set/clear, persist-watermark ordering) lives in an untestable inline closure. H4 and I4 sit exactly here. *Extract the body into a testable function.*
 - [ ] **T2** All Room DAO SQL is **untested** — `LedgerRepositoryContractTest.kt:14` exercises only `FakeLedgerRepository`, and there is no `androidTest` source set. The fake *reproduces* C1 rather than catching it. Every JOIN, `BETWEEN` bound, the unique-index behavior, and the `countNeedsReview`-vs-inbox-join divergence (I7) are unverified.
-- [ ] **T3** No learn→sync round-trip with a raw padded payee (would have caught I1); no two-sync re-presentation test for a linked row (would have caught C1 failure B). `SyncEngineTest` asserts `plan.ops.single()` everywhere — no test feeds two incoming txns against one candidate (C1 failure A).
-- [ ] **T4** No `posted: 0` / missing-`posted` decode+mapping test (`SimpleFinDecodeTest` fixtures all carry real timestamps); the runner's documented "persist failure → Retry not Error" contract (`SimpleFinSyncRunner.kt:47-57`) has no test forcing a mid-apply repo throw.
+- [x] **T3** No learn→sync round-trip with a raw padded payee (would have caught I1); no two-sync re-presentation test for a linked row (would have caught C1 failure B). `SyncEngineTest` asserts `plan.ops.single()` everywhere — no test feeds two incoming txns against one candidate (C1 failure A).
+- [x] **T4** No `posted: 0` / missing-`posted` decode+mapping test (`SimpleFinDecodeTest` fixtures all carry real timestamps); the runner's documented "persist failure → Retry not Error" contract (`SimpleFinSyncRunner.kt:47-57`) has no test forcing a mid-apply repo throw.
 
 ---
 

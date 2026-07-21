@@ -35,6 +35,26 @@ private fun epochSecondsAtStartOfDay(epochDay: Long): Long =
 /** A fake [SimpleFinApi] that returns a canned [Result] and never touches the network.
  * [claim] is unused by these sync-orchestration tests (Task 10's connect flow owns that
  * path) but must be implemented to satisfy the interface. */
+/** Wraps a real [dev.tyler.lightledger.data.LedgerRepository] but throws on the first insert of a
+ *  brand-new external transaction, simulating a transient DB failure mid-apply (SQLite locked /
+ *  disk full). Interface delegation forwards every other method to the delegate unchanged. */
+private class InsertFailingRepo(
+    private val delegate: dev.tyler.lightledger.data.LedgerRepository,
+) : dev.tyler.lightledger.data.LedgerRepository by delegate {
+    override suspend fun insertExternalTransaction(
+        accountId: Long,
+        postedEpochDay: Long,
+        amountMinor: Long,
+        payee: String,
+        memo: String,
+        categoryId: Long?,
+        status: String,
+        externalId: String,
+        pendingExternal: Boolean,
+        dedupHash: String,
+    ): Long = throw java.io.IOException("simulated transient DB failure")
+}
+
 private class FakeSimpleFinApi(private val result: Result<AccountSet>) : SimpleFinApi {
     /** The startEpochS the runner last called fetch() with — lets a test assert the real fetch
      *  window was widened to cover an aged stale pending row (I3), not merely the in-memory
@@ -382,6 +402,21 @@ class SimpleFinSyncRunnerTest {
         // the in-memory reconciliation window — so a still-pending old row can't be misread as
         // "vanished" and wrongly deleted.
         assertEquals(epochSecondsAtStartOfDay(oldDay), api.lastStartEpochS)
+    }
+
+    @Test
+    fun aPersistFailureMidApplyIsReturnedAsFailureSoTheJobRetriesRatherThanSwallowing() = runTest {
+        // T4: the runner documents "a persist failure → Retry not Error" (a transient DB error must
+        // surface as a failed Result so the @LightJob classifies it Retry, not a permanent Error).
+        // A repo that throws while inserting a fetched txn must make sync() return a failed Result
+        // carrying the cause -- never a swallowed success.
+        val repo = InsertFailingRepo(FakeLedgerRepository())
+        val runner = SimpleFinSyncRunner(repo, FakeSimpleFinApi(Result.success(fixtureAccountSet())))
+
+        val result = runner.sync(ACCESS_URL, START_EPOCH_S, SYNC_EPOCH_DAY)
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is java.io.IOException)
     }
 
     @Test
