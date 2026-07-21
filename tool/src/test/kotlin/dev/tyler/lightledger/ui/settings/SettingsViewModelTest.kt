@@ -206,6 +206,40 @@ class SettingsViewModelTest {
         assertEquals(listOf("Checking"), vm.uiState.value.accountNames)
     }
 
+    // M1: the toggle must flip from the VM's OWN current state, applied synchronously, so a rapid
+    // second tap (before the dispatcher drains / the screen recomposes) reads the new value and
+    // alternates — rather than re-reading a stale snapshot and re-applying the same flip.
+    @Test
+    fun toggleBackgroundSyncFlipsFromCurrentStateSoRapidTapsAlternate() = runTest {
+        val repository = FakeLedgerRepository()
+        val vm = SettingsViewModel(repository, dataStore)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.backgroundSyncEnabled)
+
+        // Two toggles WITHOUT draining the dispatcher between them.
+        assertTrue(vm.toggleBackgroundSync().enabled)
+        assertFalse(vm.toggleBackgroundSync().enabled)
+        assertFalse(vm.uiState.value.backgroundSyncEnabled)
+
+        advanceUntilIdle()
+        assertEquals(false, dataStore.data.first()[LedgerPreferences.BACKGROUND_SYNC_ENABLED])
+    }
+
+    // M1: cycling the interval then toggling must not revert the interval — the toggle reads the
+    // cycle's synchronously-applied new value, not a stale snapshot from before the cycle.
+    @Test
+    fun cyclingIntervalThenTogglingKeepsTheNewInterval() = runTest {
+        val repository = FakeLedgerRepository()
+        val vm = SettingsViewModel(repository, dataStore)
+        advanceUntilIdle()
+
+        vm.toggleBackgroundSync() // enabled = true, hours = 12 (default)
+        assertEquals(24, vm.cycleBackgroundSyncInterval().hours) // 12 -> 24
+        vm.toggleBackgroundSync() // must preserve hours = 24, not revert to a stale 12
+
+        assertEquals(24, vm.uiState.value.backgroundSyncHours)
+    }
+
     @Test
     fun disconnectClearsBackgroundSyncPrefsAndResetsToDefaults() = runTest {
         val repository = FakeLedgerRepository()

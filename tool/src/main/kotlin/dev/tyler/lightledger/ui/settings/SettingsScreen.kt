@@ -123,20 +123,29 @@ class SettingsScreen(
                             bridgeError = state.bridgeError,
                             backgroundSyncEnabled = state.backgroundSyncEnabled,
                             backgroundSyncHours = state.backgroundSyncHours,
-                            onSyncNow = { LightWork.enqueue(lightContext, SIMPLEFIN_SYNC_JOB_KEY) },
+                            onSyncNow = {
+                                // Guard against re-enqueue while a sync is already running:
+                                // LightWork.enqueue is REPLACE, so a second tap would cancel and
+                                // restart the in-flight worker — repeated taps could starve it (M2).
+                                if (syncStatusText != "syncing…") {
+                                    LightWork.enqueue(lightContext, SIMPLEFIN_SYNC_JOB_KEY)
+                                }
+                            },
                             onDisconnect = {
                                 LightWork.cancel(lightContext, SIMPLEFIN_SYNC_JOB_KEY)
                                 LightWork.cancel(lightContext, SIMPLEFIN_PERIODIC_JOB_KEY)
                                 viewModel.disconnect()
                             },
+                            // The VM flips/cycles from its own authoritative state and returns the
+                            // new setting; the Screen schedules LightWork off THAT, never a stale
+                            // composable snapshot (M1).
                             onToggleBackgroundSync = {
-                                val nowEnabled = !state.backgroundSyncEnabled
-                                viewModel.setBackgroundSync(nowEnabled, state.backgroundSyncHours)
-                                if (nowEnabled) {
+                                val setting = viewModel.toggleBackgroundSync()
+                                if (setting.enabled) {
                                     LightWork.enqueuePeriodic(
                                         lightContext,
                                         SIMPLEFIN_SYNC_JOB_KEY,
-                                        state.backgroundSyncHours.hours,
+                                        setting.hours.hours,
                                         tag = SIMPLEFIN_PERIODIC_JOB_KEY,
                                     )
                                 } else {
@@ -144,17 +153,12 @@ class SettingsScreen(
                                 }
                             },
                             onCycleInterval = {
-                                val next = when (state.backgroundSyncHours) {
-                                    6 -> 12
-                                    12 -> 24
-                                    else -> 6
-                                }
-                                viewModel.setBackgroundSync(state.backgroundSyncEnabled, next)
-                                if (state.backgroundSyncEnabled) {
+                                val setting = viewModel.cycleBackgroundSyncInterval()
+                                if (setting.enabled) {
                                     LightWork.enqueuePeriodic(
                                         lightContext,
                                         SIMPLEFIN_SYNC_JOB_KEY,
-                                        next.hours,
+                                        setting.hours.hours,
                                         tag = SIMPLEFIN_PERIODIC_JOB_KEY,
                                     )
                                 }
