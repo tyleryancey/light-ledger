@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** Opportunistic Home-open sync is only worth triggering if the last one is more than this
@@ -37,8 +38,12 @@ data class HomeUiState(
 class HomeViewModel(
     private val repository: LedgerRepository,
     private val dataStore: DataStore<Preferences>,
+    // Injectable clock (defaults to the real one) so a month rollover is unit-testable. The VM can
+    // outlive a rollover on a resident device, so "the current month" must be recomputed per reload
+    // rather than frozen at construction (M3).
+    private val currentMonth: () -> YearMonth = { YearMonth.now() },
 ) : LightViewModel<Unit>() {
-    private val _uiState = MutableStateFlow(HomeUiState())
+    private val _uiState = MutableStateFlow(HomeUiState(month = currentMonth()))
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
     init {
@@ -53,12 +58,22 @@ class HomeViewModel(
     fun reload() {
         viewModelScope.launch {
             repository.ensureSeeded()
-            val month = _uiState.value.month
-            _uiState.value = _uiState.value.copy(
-                categoryTotals = repository.monthSummary(month),
-                needsReviewCount = repository.needsReviewCount(),
-                loading = false,
-            )
+            // Recompute "now" each reload (M3): a resident VM must follow a month rollover.
+            val month = currentMonth()
+            // Fetch into locals BEFORE touching _uiState so the update receiver is the CURRENT
+            // state, read after these suspending calls — evaluating the .copy receiver before them
+            // would snapshot a pre-suspend value and clobber an onShowTick that a concurrent
+            // onScreenShow bumped meanwhile (N2, same class as I6).
+            val totals = repository.monthSummary(month)
+            val reviewCount = repository.needsReviewCount()
+            _uiState.update { current ->
+                current.copy(
+                    month = month,
+                    categoryTotals = totals,
+                    needsReviewCount = reviewCount,
+                    loading = false,
+                )
+            }
         }
     }
 

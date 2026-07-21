@@ -11,6 +11,7 @@ import dev.tyler.lightledger.domain.LedgerMath
 import java.io.File
 import java.nio.file.Files
 import java.time.LocalDate
+import java.time.YearMonth
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -110,6 +111,21 @@ class HomeViewModelTest {
         // JPY's 9000 minor-unit spend outweighs USD's 5000, so JPY is the primary currency and
         // the displayed total must equal only its spend — never a cross-currency sum (14000).
         assertEquals("JPY" to 9000L, primary)
+    }
+
+    @Test fun reloadRecomputesTheCurrentMonthSoAResidentVmFollowsARollover() = runTest {
+        val repository = FakeLedgerRepository()
+        var now = YearMonth.of(2026, 1)
+        val vm = HomeViewModel(repository, dataStore, currentMonth = { now })
+        advanceUntilIdle()
+        assertEquals(YearMonth.of(2026, 1), vm.uiState.value.month)
+
+        // The device stays on across a month rollover; the next reload must follow the clock, not
+        // the month frozen at construction.
+        now = YearMonth.of(2026, 2)
+        vm.reload()
+        advanceUntilIdle()
+        assertEquals(YearMonth.of(2026, 2), vm.uiState.value.month)
     }
 
     @Test fun opportunisticSyncNotDueWithoutBlob() = runTest {

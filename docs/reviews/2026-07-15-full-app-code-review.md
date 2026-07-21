@@ -70,7 +70,7 @@ The one-shot (`simplefin-sync`) and periodic (`simplefin-sync-periodic`) jobs ar
 
 - [ ] **M1** Settings toggle/interval callbacks read stale `state` (`ui/settings/SettingsScreen.kt:132-134,146-152`) — double-tap re-enables instead of disabling; tapping Interval then the toggle silently reverts the interval.
 - [ ] **M2** "Sync now" has no Enqueued/Running guard (`ui/settings/SettingsScreen.kt:126`); `LightWork.enqueue` is REPLACE, so repeated taps cancel and restart the running worker — a sync can be starved indefinitely.
-- [ ] **M3** Home's month is frozen at VM construction (`ui/home/HomeViewModel.kt:23,53-63`); on a resident device Home still shows last month after a rollover.
+- [x] **M3** Home's month is frozen at VM construction (`ui/home/HomeViewModel.kt:23,53-63`); on a resident device Home still shows last month after a rollover.
 - [x] **M4** `PendingSettle` greedy id-order assignment can migrate the **wrong category** when two same-amount stale pendings compete for one settled row (`simplefin/PendingSettle.kt:67-85`).
 - [x] **M5** Cross-source dedup is **currency-blind** (`data/TransactionDao.kt:116-124`) — a EUR −450 can link onto a USD −450 manual row.
 - [ ] **M6** System back bypasses `viewModel.onBackPressed()` entirely (`ui/addentry/AddEntryViewModel.kt:78-91`, `ui/history/HistoryViewModel.kt:73-79`) — multi-step back works only for on-screen buttons; system back drops typed amount/payee. *SDK-level; may need a Screen/SDK fix.*
@@ -78,7 +78,7 @@ The one-shot (`simplefin-sync`) and periodic (`simplefin-sync-periodic`) jobs ar
 ## ⚪ Minor
 
 - [ ] **N1** `MigrateThenDelete` is two writes (`simplefin/SimpleFinSyncRunner.kt:152-155`) — a crash/REPLACE-cancel between them double-counts until the next sync (self-healing).
-- [ ] **N2** `HomeViewModel.reload()` stale-receiver clobbers `onShowTick` (`ui/home/HomeViewModel.kt:56-61`).
+- [x] **N2** `HomeViewModel.reload()` stale-receiver clobbers `onShowTick` (`ui/home/HomeViewModel.kt:56-61`).
 - [ ] **N3** Category add can double-fire (keyboard return + bottom-bar button) → duplicate categories (`ui/categories/CategoriesScreen.kt:59-63`); no name dedupe in `addCategory`.
 - [ ] **N4** Tapping a category row **silently archives it** — unlabeled, unconfirmed, no unarchive path (`ui/categories/CategoriesScreen.kt:82-85`).
 - [ ] **N5** No migration story: `version = 1, exportSchema = false`, no migrations and no destructive fallback (`data/LedgerDatabase.kt:14-15`). The first schema bump crashes existing installs; `csv_profiles` is frozen into v1 with no DAO.
