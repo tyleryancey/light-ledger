@@ -30,6 +30,46 @@ private const val WATERMARK_OVERLAP_S = 7L * 24 * 3600
 internal fun shouldAdvanceWatermark(outcome: SyncOutcome): Boolean = outcome.errors.isEmpty()
 
 /**
+ * The fetch start (epoch seconds) for a sync: the first-ever sync (no stored watermark) looks back
+ * [FIRST_SYNC_LOOKBACK_S]; every subsequent sync re-fetches [WATERMARK_OVERLAP_S] before the stored
+ * watermark to absorb late settlements/edits the bank made to already-synced days. Extracted from
+ * the @LightJob closure so the arithmetic is unit-testable (the closure isn't).
+ */
+internal fun computeSyncStartEpochS(storedWatermarkS: Long?, nowS: Long): Long =
+    storedWatermarkS?.let { it - WATERMARK_OVERLAP_S } ?: (nowS - FIRST_SYNC_LOOKBACK_S)
+
+/** How the @LightJob should react to a sync failure (extracted so the classification is testable). */
+internal sealed interface SyncFailureAction {
+    /** Cancellation — rethrow to preserve structured concurrency. */
+    data object Rethrow : SyncFailureAction
+
+    /** Permanent, user-facing failure: persist [lastError] and finish with Error([reason]). */
+    data class Fail(val reason: String, val lastError: String) : SyncFailureAction
+
+    /** Transient failure (IO / 5xx): no durable state, let WorkManager back off and retry. */
+    data object Retry : SyncFailureAction
+}
+
+/**
+ * Classifies a sync failure. A 4xx is a permanent client error (403 = revoked token; other 4xx = a
+ * surfaced client error) — don't retry, prompt the user to reconnect. Cancellation must propagate.
+ * Everything else (IOException, 5xx surfaced as [SimpleFinHttpException]) is transient and retried
+ * without a durable error, since a retry isn't a durable, user-facing state.
+ */
+internal fun classifySyncFailure(error: Throwable): SyncFailureAction = when {
+    error is CancellationException -> SyncFailureAction.Rethrow
+    error is SimpleFinHttpException && error.statusCode in 400..499 -> SyncFailureAction.Fail(
+        reason = error.statusCode.toString(),
+        lastError = if (error.statusCode == 403) {
+            "Connection expired — reconnect."
+        } else {
+            "Sync error (${error.statusCode}) — reconnect."
+        },
+    )
+    else -> SyncFailureAction.Retry
+}
+
+/**
  * SimpleFIN sync job (CLAUDE-light-ledger.md §6.2, steps 1-7). Self-contained per the
  * `@LightJob` contract: builds its own repo from the [com.thelightphone.sdk.SealedLightContext]
  * it receives rather than closing over any app-level singleton.
@@ -70,9 +110,7 @@ val simpleFinSyncJob: LightJobHandler = { ctx, _ ->
         } else {
             val nowMs = System.currentTimeMillis()
             val nowS = nowMs / 1000
-            val startEpochS = prefs[LedgerPreferences.SYNC_START_EPOCH_S]
-                ?.let { it - WATERMARK_OVERLAP_S }
-                ?: (nowS - FIRST_SYNC_LOOKBACK_S)
+            val startEpochS = computeSyncStartEpochS(prefs[LedgerPreferences.SYNC_START_EPOCH_S], nowS)
             val syncEpochDay = java.time.Instant.ofEpochMilli(nowMs)
                 .atZone(java.time.ZoneId.systemDefault())
                 .toLocalDate()
@@ -100,24 +138,15 @@ val simpleFinSyncJob: LightJobHandler = { ctx, _ ->
                     LightJobResult.Success(mapOf("new" to outcome.newCount.toString()))
                 },
                 onFailure = { error ->
-                    when {
-                        error is CancellationException -> throw error
-                        // 403 => revoked token; other 4xx => surfaced client error. Neither is
-                        // transient, so don't retry — Settings prompts the user to reconnect.
-                        error is SimpleFinHttpException && error.statusCode in 400..499 -> {
+                    when (val action = classifySyncFailure(error)) {
+                        SyncFailureAction.Rethrow -> throw error
+                        is SyncFailureAction.Fail -> {
                             ctx.dataStore.edit { mutablePrefs ->
-                                mutablePrefs[LedgerPreferences.LAST_ERROR] = if (error.statusCode == 403) {
-                                    "Connection expired — reconnect."
-                                } else {
-                                    "Sync error (${error.statusCode}) — reconnect."
-                                }
+                                mutablePrefs[LedgerPreferences.LAST_ERROR] = action.lastError
                             }
-                            LightJobResult.Error(mapOf("reason" to error.statusCode.toString()))
+                            LightJobResult.Error(mapOf("reason" to action.reason))
                         }
-                        // IOException, 5xx (surfaced as SimpleFinHttpException outside 4xx), or
-                        // anything else unexpected: transient, let WorkManager back off and retry.
-                        // No LAST_ERROR write here — a retry isn't a durable, user-facing state.
-                        else -> LightJobResult.Retry
+                        SyncFailureAction.Retry -> LightJobResult.Retry
                     }
                 },
             )
