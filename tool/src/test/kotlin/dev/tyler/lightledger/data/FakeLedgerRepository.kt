@@ -66,6 +66,10 @@ class FakeLedgerRepository : LedgerRepository {
         categories.filterNot { it.id in archivedCategoryIds }
 
     override suspend fun addCategory(name: String): Category {
+        // Mirrors RoomLedgerRepository.addCategory's case-insensitive dedupe against ACTIVE
+        // categories (DAO findActiveByName, COLLATE NOCASE) so a double-fired add can't duplicate.
+        categories.firstOrNull { it.name.equals(name, ignoreCase = true) && it.id !in archivedCategoryIds }
+            ?.let { return it }
         val category = Category(id = categoryIds.getAndIncrement(), name = name, sortOrder = categories.size)
         categories.add(category)
         return category

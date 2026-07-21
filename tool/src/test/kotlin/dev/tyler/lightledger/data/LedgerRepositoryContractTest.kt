@@ -124,6 +124,21 @@ class LedgerRepositoryContractTest {
         assertEquals(categories[1].id, repo.getTransaction(id)?.categoryId)
     }
 
+    // N3: a category add can double-fire (keyboard return + bottom-bar button). addCategory must
+    // dedupe by name (case-insensitive) against ACTIVE categories so the second fire returns the
+    // existing category instead of creating a duplicate row.
+    @Test fun addCategoryDeduplicatesByNameCaseInsensitively() = runTest {
+        val repo = FakeLedgerRepository()
+        repo.ensureSeeded()
+        val before = repo.listCategories().size
+
+        val first = repo.addCategory("Travel")
+        val second = repo.addCategory("travel") // same name, different case — a double-fire
+
+        assertEquals(first.id, second.id)
+        assertEquals(before + 1, repo.listCategories().size)
+    }
+
     @Test fun archiveCategoryRemovesFromActiveList() = runTest {
         val repo = FakeLedgerRepository()
         repo.ensureSeeded()

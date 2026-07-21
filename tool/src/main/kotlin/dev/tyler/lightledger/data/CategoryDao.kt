@@ -12,6 +12,11 @@ internal interface CategoryDao {
     @Query("SELECT * FROM categories WHERE archived = 0 ORDER BY sortOrder")
     fun listActive(): List<CategoryEntity>
 
+    /** Active category whose name matches [name] case-insensitively (NOCASE), or null. Backs
+     *  addCategory's dedupe so a double-fired add can't create a duplicate row (N3). */
+    @Query("SELECT * FROM categories WHERE archived = 0 AND name = :name COLLATE NOCASE LIMIT 1")
+    fun findActiveByName(name: String): CategoryEntity?
+
     @Query("SELECT * FROM categories")
     fun listAll(): List<CategoryEntity>
 

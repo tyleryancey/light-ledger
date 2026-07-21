@@ -51,6 +51,11 @@ class RoomLedgerRepository private constructor(
     }
 
     override suspend fun addCategory(name: String): Category = withContext(Dispatchers.IO) {
+        // Dedupe by name (case-insensitive): a double-fire (keyboard return + bottom-bar button)
+        // must not create a duplicate row — return the existing active category if one already has
+        // this name (N3). A truly concurrent double-insert would still need a unique index
+        // (deferred: that's another schema bump).
+        categoryDao.findActiveByName(name)?.let { return@withContext it.toDomain() }
         val nextOrder = categoryDao.count()
         val id = categoryDao.insert(CategoryEntity(name = name, sortOrder = nextOrder))
         Category(id = id, name = name, sortOrder = nextOrder)
