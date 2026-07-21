@@ -473,10 +473,31 @@ class LedgerRepositoryContractTest {
             dedupHash = "hash-1",
         )
 
-        val candidates = repo.findCrossSourceDedupCandidates(amount, day - 1, day + 1)
+        val candidates = repo.findCrossSourceDedupCandidates(amount, "USD", day - 1, day + 1)
 
         assertEquals(1, candidates.size)
         assertEquals(manualId, candidates.first().id)
         assertTrue(candidates.none { it.id == simplefinId })
+    }
+
+    // M5: minor units are only comparable within a currency (EUR -450 is EUR4.50; JPY -450 is
+    // JPY450). A cross-source candidate must share the incoming bank txn's currency, or a EUR
+    // charge could link onto a coincidentally same-minor-units USD manual row.
+    @Test fun findCrossSourceDedupCandidatesExcludeRowsOfADifferentCurrency() = runTest {
+        val repo = FakeLedgerRepository()
+        repo.ensureSeeded() // seeds a USD "Cash" manual account
+        val category = repo.listCategories().first()
+        val day = LocalDate.now().toEpochDay()
+        val amount = -450L
+
+        val usdManualId = repo.addManualTransaction(amountMinor = amount, payee = "Coffee", categoryId = category.id)
+
+        // A EUR bank txn of the same minor units and window must NOT see the USD manual row.
+        val eurCandidates = repo.findCrossSourceDedupCandidates(amount, "EUR", day - 1, day + 1)
+        assertTrue(eurCandidates.none { it.id == usdManualId })
+
+        // Same currency still matches.
+        val usdCandidates = repo.findCrossSourceDedupCandidates(amount, "USD", day - 1, day + 1)
+        assertEquals(usdManualId, usdCandidates.single().id)
     }
 }

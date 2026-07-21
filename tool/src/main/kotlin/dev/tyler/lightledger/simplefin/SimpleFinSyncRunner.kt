@@ -97,6 +97,7 @@ class SimpleFinSyncRunner(
             val crossSourceCandidatesByExternalId: Map<String, List<TxnRef>> = mapped.associate { txn ->
                 txn.externalId to repo.findCrossSourceDedupCandidates(
                     txn.amountMinor,
+                    account.currency,
                     txn.postedEpochDay - SyncEngine.CROSS_SOURCE_WINDOW_DAYS,
                     txn.postedEpochDay + SyncEngine.CROSS_SOURCE_WINDOW_DAYS,
                 )

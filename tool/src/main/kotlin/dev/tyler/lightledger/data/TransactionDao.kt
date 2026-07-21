@@ -129,16 +129,21 @@ internal interface TransactionDao {
 
     /**
      * Account-agnostic cross-source dedup candidates: any UNLINKED non-SIMPLEFIN row (MANUAL/CSV)
-     * matching amount and within a posted-day window, regardless of which account it lives on.
-     * `externalId IS NULL` excludes rows already cross-source-linked in a prior sync (they've adopted
-     * a bank externalId), so a second incoming txn can never re-claim an already-linked row.
+     * matching amount + [currency] and within a posted-day window, regardless of which account it
+     * lives on. `externalId IS NULL` excludes rows already cross-source-linked in a prior sync
+     * (they've adopted a bank externalId), so a second incoming txn can never re-claim an
+     * already-linked row. The accounts JOIN adds the currency match — minor units are only
+     * comparable within a currency, so a EUR charge must not link onto a USD row (M5).
      */
     @Query(
-        "SELECT * FROM transactions WHERE source != 'SIMPLEFIN' AND externalId IS NULL " +
-            "AND amountMinor = :amountMinor AND postedEpochDay BETWEEN :minEpochDay AND :maxEpochDay",
+        "SELECT t.* FROM transactions t JOIN accounts a ON t.accountId = a.id " +
+            "WHERE t.source != 'SIMPLEFIN' AND t.externalId IS NULL " +
+            "AND t.amountMinor = :amountMinor AND a.currency = :currency " +
+            "AND t.postedEpochDay BETWEEN :minEpochDay AND :maxEpochDay",
     )
     fun findCrossSourceCandidateRows(
         amountMinor: Long,
+        currency: String,
         minEpochDay: Long,
         maxEpochDay: Long,
     ): List<TransactionEntity>

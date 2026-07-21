@@ -321,17 +321,20 @@ class FakeLedgerRepository : LedgerRepository {
             it.postedEpochDay in minEpochDay..maxEpochDay
     }.map { it.toTxnRef() }
 
-    // Mirrors TransactionDao.findCrossSourceCandidateRows' "source != 'SIMPLEFIN' AND
-    // amountMinor = :amountMinor AND postedEpochDay BETWEEN :minEpochDay AND :maxEpochDay"
-    // (account-agnostic — no accountId filter, unlike findSettledMatches above).
+    // Mirrors TransactionDao.findCrossSourceCandidateRows' "t.source != 'SIMPLEFIN' AND
+    // t.externalId IS NULL AND t.amountMinor = :amountMinor AND a.currency = :currency AND
+    // t.postedEpochDay BETWEEN :minEpochDay AND :maxEpochDay" — account-agnostic (no accountId
+    // filter) but currency-matched via the accounts JOIN (M5).
     override suspend fun findCrossSourceDedupCandidates(
         amountMinor: Long,
+        currency: String,
         minEpochDay: Long,
         maxEpochDay: Long,
     ): List<TxnRef> = transactions.filter {
         it.source != TransactionSource.SIMPLEFIN &&
             it.externalId == null &&
             it.amountMinor == amountMinor &&
+            accounts.firstOrNull { a -> a.id == it.accountId }?.currency == currency &&
             it.postedEpochDay in minEpochDay..maxEpochDay
     }.map { it.toTxnRef() }
 

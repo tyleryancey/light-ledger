@@ -106,11 +106,13 @@ interface LedgerRepository {
 
     /**
      * Account-agnostic cross-source dedup candidates: non-SIMPLEFIN rows (MANUAL/CSV) matching
-     * [amountMinor] and posted within [minEpochDay]..[maxEpochDay], regardless of account. Feeds
-     * [dev.tyler.lightledger.simplefin.SyncEngine.plan]'s `dedupLookup` input.
+     * [amountMinor] AND [currency] and posted within [minEpochDay]..[maxEpochDay], regardless of
+     * account. Currency is part of the match because minor units are only comparable within a
+     * currency (M5). Feeds [dev.tyler.lightledger.simplefin.SyncEngine.plan]'s `dedupLookup` input.
      */
     suspend fun findCrossSourceDedupCandidates(
         amountMinor: Long,
+        currency: String,
         minEpochDay: Long,
         maxEpochDay: Long,
     ): List<TxnRef>

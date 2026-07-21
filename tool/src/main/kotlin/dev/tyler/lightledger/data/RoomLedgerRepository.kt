@@ -269,10 +269,11 @@ class RoomLedgerRepository private constructor(
 
     override suspend fun findCrossSourceDedupCandidates(
         amountMinor: Long,
+        currency: String,
         minEpochDay: Long,
         maxEpochDay: Long,
     ): List<TxnRef> = withContext(Dispatchers.IO) {
-        transactionDao.findCrossSourceCandidateRows(amountMinor, minEpochDay, maxEpochDay).map { it.toTxnRef() }
+        transactionDao.findCrossSourceCandidateRows(amountMinor, currency, minEpochDay, maxEpochDay).map { it.toTxnRef() }
     }
 
     companion object {
