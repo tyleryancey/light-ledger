@@ -80,7 +80,7 @@ The one-shot (`simplefin-sync`) and periodic (`simplefin-sync-periodic`) jobs ar
 - [x] **N1** `MigrateThenDelete` is two writes (`simplefin/SimpleFinSyncRunner.kt:152-155`) — a crash/REPLACE-cancel between them double-counts until the next sync (self-healing).
 - [x] **N2** `HomeViewModel.reload()` stale-receiver clobbers `onShowTick` (`ui/home/HomeViewModel.kt:56-61`).
 - [x] **N3** Category add can double-fire (keyboard return + bottom-bar button) → duplicate categories (`ui/categories/CategoriesScreen.kt:59-63`); no name dedupe in `addCategory`.
-- [ ] **N4** Tapping a category row **silently archives it** — unlabeled, unconfirmed, no unarchive path (`ui/categories/CategoriesScreen.kt:82-85`).
+- [x] **N4** Tapping a category row **silently archives it** — unlabeled, unconfirmed, no unarchive path (`ui/categories/CategoriesScreen.kt:82-85`).
 - [x] **N5** No migration story: `version = 1, exportSchema = false`, no migrations and no destructive fallback (`data/LedgerDatabase.kt:14-15`). The first schema bump crashes existing installs; `csv_profiles` is frozen into v1 with no DAO.
 - [ ] **N6** Latent CSV-import bugs (all currently unwired): `domain/CsvParser.kt:28-29` splits lines before quote parsing (RFC-4180 embedded newlines corrupt rows); `domain/AmountParser.kt:39` throws on `"1.234,56"`; `domain/ColumnMapper.kt:44-48` turns blank debit+credit rows into 0-amount transactions.
 

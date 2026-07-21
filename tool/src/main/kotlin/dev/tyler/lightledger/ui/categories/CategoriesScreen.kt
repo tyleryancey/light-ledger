@@ -30,6 +30,7 @@ import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
+import dev.tyler.lightledger.data.Category
 import dev.tyler.lightledger.data.LedgerRepository
 
 class CategoriesScreen(
@@ -47,12 +48,17 @@ class CategoriesScreen(
         val themeColors by LightThemeController.colors.collectAsState()
         val categories by viewModel.categories.collectAsState()
         var adding by remember { mutableStateOf(false) }
+        // Tapping a category opens an explicit confirm rather than archiving on the spot — archiving
+        // is destructive (hides it from new entries) with no in-app unarchive, so an accidental tap
+        // must be cancellable (N4).
+        var pendingArchive by remember { mutableStateOf<Category?>(null) }
         val nameFieldState = remember(adding) { TextFieldState() }
         val keyboardOptionsFlow = rememberKeyboardOptions()
+        val toArchive = pendingArchive
 
         LightTheme(colors = themeColors) {
-            if (adding) {
-                LightTextInputEditor(
+            when {
+                adding -> LightTextInputEditor(
                     title = "New Category",
                     state = nameFieldState,
                     keyboardOptionsFlow = keyboardOptionsFlow,
@@ -64,8 +70,17 @@ class CategoriesScreen(
                     submitLabel = "ADD",
                     modifier = Modifier.fillMaxSize(),
                 )
-            } else {
-                Column(modifier = Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
+
+                toArchive != null -> ArchiveConfirmContent(
+                    category = toArchive,
+                    onConfirm = {
+                        viewModel.archiveCategory(toArchive.id)
+                        pendingArchive = null
+                    },
+                    onCancel = { pendingArchive = null },
+                )
+
+                else -> Column(modifier = Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
                     LightTopBar(
                         leftButton = LightBarButton.LightIcon(icon = LightIcons.BACK, onClick = { goBack(Unit) }),
                         center = LightTopBarCenter.Text("Categories"),
@@ -81,7 +96,7 @@ class CategoriesScreen(
                                 variant = LightTextVariant.Copy,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .lightClickable { viewModel.archiveCategory(category.id) }
+                                    .lightClickable { pendingArchive = category }
                                     .padding(vertical = 0.75f.gridUnitsAsDp()),
                             )
                         }
@@ -93,5 +108,39 @@ class CategoriesScreen(
                 }
             }
         }
+    }
+}
+
+/** Explicit archive confirmation: names the category and what archiving does, and lets the user
+ *  back out — tapping a row shouldn't silently destroy it (N4). */
+@Composable
+private fun ArchiveConfirmContent(
+    category: Category,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize().background(LightThemeTokens.colors.background)) {
+        LightTopBar(
+            leftButton = LightBarButton.LightIcon(icon = LightIcons.BACK, onClick = onCancel),
+            center = LightTopBarCenter.Text("Archive category"),
+            modifier = Modifier.padding(bottom = 1f.gridUnitsAsDp()),
+        )
+
+        LightText(
+            text = "Archive \"${category.name}\"? It stays on past transactions but won't appear for new entries.",
+            variant = LightTextVariant.Copy,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.5f.gridUnitsAsDp()),
+        )
+
+        LightText(
+            text = "Archive",
+            variant = LightTextVariant.Copy,
+            modifier = Modifier
+                .fillMaxWidth()
+                .lightClickable(onClick = onConfirm)
+                .padding(horizontal = 1f.gridUnitsAsDp(), vertical = 0.75f.gridUnitsAsDp()),
+        )
     }
 }
