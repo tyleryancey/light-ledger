@@ -8,10 +8,12 @@ import dev.tyler.lightledger.data.LedgerRepository
 import dev.tyler.lightledger.data.ReviewItem
 import dev.tyler.lightledger.domain.DedupHash
 import dev.tyler.lightledger.domain.RuleEngine
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class ReviewUiState(
     val item: ReviewItem? = null,
@@ -60,8 +62,13 @@ class ReviewViewModel(private val repository: LedgerRepository) : LightViewModel
     fun confirm(categoryId: Long) {
         val item = _uiState.value.item ?: return
         viewModelScope.launch {
-            repository.confirmReview(item.id, categoryId)
-            maybeLearnRule(item, categoryId)
+            // Shield the confirm + rule-learning write as one unit: a screen-pop mid-flight must not
+            // mark the item reviewed while dropping the rule insert (or vice versa). advance() below
+            // is pure in-memory UI state and safe to skip if cancelled.
+            withContext(NonCancellable) {
+                repository.confirmReview(item.id, categoryId)
+                maybeLearnRule(item, categoryId)
+            }
             advance(item.id)
         }
     }

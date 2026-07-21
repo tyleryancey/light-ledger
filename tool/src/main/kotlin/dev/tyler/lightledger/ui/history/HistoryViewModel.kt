@@ -6,11 +6,13 @@ import dev.tyler.lightledger.data.Category
 import dev.tyler.lightledger.data.LedgerRepository
 import dev.tyler.lightledger.data.Transaction
 import java.time.YearMonth
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class HistoryUiState(
     val month: YearMonth = YearMonth.now(),
@@ -63,7 +65,9 @@ class HistoryViewModel(private val repository: LedgerRepository) : LightViewMode
     fun updateCategory(categoryId: Long) {
         val id = _uiState.value.selectedTransactionId ?: return
         viewModelScope.launch {
-            repository.updateTransactionCategory(id, categoryId)
+            // Shield the write: a screen-pop mid-flight must not lose the recategorization (the
+            // trailing reload() is a re-fetch and safe to lose).
+            withContext(NonCancellable) { repository.updateTransactionCategory(id, categoryId) }
             reload()
         }
     }
@@ -71,7 +75,7 @@ class HistoryViewModel(private val repository: LedgerRepository) : LightViewMode
     fun deleteSelected() {
         val id = _uiState.value.selectedTransactionId ?: return
         viewModelScope.launch {
-            repository.deleteTransaction(id)
+            withContext(NonCancellable) { repository.deleteTransaction(id) }
             _uiState.value = _uiState.value.copy(selectedTransactionId = null)
             reload()
         }

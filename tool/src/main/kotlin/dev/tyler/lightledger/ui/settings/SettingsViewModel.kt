@@ -8,11 +8,13 @@ import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SimpleLightScreen
 import dev.tyler.lightledger.data.LedgerPreferences
 import dev.tyler.lightledger.data.LedgerRepository
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val DEFAULT_BACKGROUND_SYNC_ENABLED = false
 private const val DEFAULT_BACKGROUND_SYNC_HOURS = 12
@@ -79,9 +81,14 @@ class SettingsViewModel(
      * owns the DataStore-backed preference, staying Android/LightWork-free. */
     fun setBackgroundSync(enabled: Boolean, hours: Int) {
         viewModelScope.launch {
-            dataStore.edit { prefs ->
-                prefs[LedgerPreferences.BACKGROUND_SYNC_ENABLED] = enabled
-                prefs[LedgerPreferences.BACKGROUND_SYNC_HOURS] = hours.toLong()
+            // Shield the write: a screen-pop right after the toggle tap would otherwise cancel it
+            // mid-flight, leaving the periodic job scheduled/cancelled but the pref unsaved — the
+            // Settings toggle and the actual job would then disagree durably.
+            withContext(NonCancellable) {
+                dataStore.edit { prefs ->
+                    prefs[LedgerPreferences.BACKGROUND_SYNC_ENABLED] = enabled
+                    prefs[LedgerPreferences.BACKGROUND_SYNC_HOURS] = hours.toLong()
+                }
             }
             _uiState.value = _uiState.value.copy(backgroundSyncEnabled = enabled, backgroundSyncHours = hours)
         }
@@ -91,15 +98,20 @@ class SettingsViewModel(
      * transactions, then reflects the not-connected state in [uiState]. */
     fun disconnect() {
         viewModelScope.launch {
-            dataStore.edit { prefs ->
-                prefs.remove(LedgerPreferences.ACCESS_BLOB)
-                prefs.remove(LedgerPreferences.LAST_SYNC_EPOCH_MS)
-                prefs.remove(LedgerPreferences.SYNC_START_EPOCH_S)
-                prefs.remove(LedgerPreferences.LAST_ERROR)
-                prefs.remove(LedgerPreferences.BACKGROUND_SYNC_ENABLED)
-                prefs.remove(LedgerPreferences.BACKGROUND_SYNC_HOURS)
+            // Shield the clear-and-delete as one unit: a screen-pop mid-flight must not clear the
+            // blob but skip deleting the rows (that would strand orphaned SIMPLEFIN data with no UI
+            // path left to purge it).
+            withContext(NonCancellable) {
+                dataStore.edit { prefs ->
+                    prefs.remove(LedgerPreferences.ACCESS_BLOB)
+                    prefs.remove(LedgerPreferences.LAST_SYNC_EPOCH_MS)
+                    prefs.remove(LedgerPreferences.SYNC_START_EPOCH_S)
+                    prefs.remove(LedgerPreferences.LAST_ERROR)
+                    prefs.remove(LedgerPreferences.BACKGROUND_SYNC_ENABLED)
+                    prefs.remove(LedgerPreferences.BACKGROUND_SYNC_HOURS)
+                }
+                repository.deleteSimpleFinData()
             }
-            repository.deleteSimpleFinData()
             _uiState.value = SettingsUiState(
                 connected = false,
                 accountNames = emptyList(),
