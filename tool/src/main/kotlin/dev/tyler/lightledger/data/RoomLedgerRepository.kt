@@ -134,6 +134,11 @@ class RoomLedgerRepository private constructor(
         Unit
     }
 
+    override suspend fun deleteLocalTransaction(id: Long): Unit = withContext(Dispatchers.IO) {
+        transactionDao.deleteLocal(id)
+        Unit
+    }
+
     override suspend fun needsReviewCount(): Int = withContext(Dispatchers.IO) {
         transactionDao.countNeedsReview()
     }

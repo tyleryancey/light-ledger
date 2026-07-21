@@ -17,7 +17,8 @@ internal interface TransactionDao {
     @Query(
         "SELECT t.id AS id, t.accountId AS accountId, t.postedEpochDay AS postedEpochDay, " +
             "t.amountMinor AS amountMinor, t.payee AS payee, t.memo AS memo, t.categoryId AS categoryId, " +
-            "a.currency AS currency " +
+            "a.currency AS currency, " +
+            "CASE WHEN t.externalId IS NOT NULL THEN 1 ELSE 0 END AS synced " +
             "FROM transactions t INNER JOIN accounts a ON t.accountId = a.id " +
             "WHERE t.status = 'CONFIRMED' AND t.postedEpochDay BETWEEN :startEpochDay AND :endEpochDay " +
             "ORDER BY t.postedEpochDay DESC, t.id DESC",
@@ -28,7 +29,8 @@ internal interface TransactionDao {
     @Query(
         "SELECT t.id AS id, t.accountId AS accountId, t.postedEpochDay AS postedEpochDay, " +
             "t.amountMinor AS amountMinor, t.payee AS payee, t.memo AS memo, t.categoryId AS categoryId, " +
-            "a.currency AS currency " +
+            "a.currency AS currency, " +
+            "CASE WHEN t.externalId IS NOT NULL THEN 1 ELSE 0 END AS synced " +
             "FROM transactions t INNER JOIN accounts a ON t.accountId = a.id " +
             "WHERE t.id = :id",
     )
@@ -42,6 +44,12 @@ internal interface TransactionDao {
 
     @Query("DELETE FROM transactions WHERE id = :id")
     fun delete(id: Long): Int
+
+    /** User-facing delete gated to genuinely local rows: a row carrying a bank externalId (native
+     *  SIMPLEFIN or a cross-source-linked local row) is left in place, so the user can't delete it
+     *  only for the next sync to re-import it (I2). The sync engine uses [delete] unconditionally. */
+    @Query("DELETE FROM transactions WHERE id = :id AND externalId IS NULL")
+    fun deleteLocal(id: Long): Int
 
     @Query("SELECT COUNT(*) FROM transactions WHERE status = 'NEEDS_REVIEW'")
     fun countNeedsReview(): Int

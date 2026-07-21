@@ -17,6 +17,15 @@ interface LedgerRepository {
     suspend fun updateTransactionCategory(id: Long, categoryId: Long)
     suspend fun updateTransactionMemo(id: Long, memo: String)
     suspend fun deleteTransaction(id: Long)
+
+    /**
+     * User-facing delete: removes a row ONLY if it is genuinely local (no bank externalId).
+     * A native SIMPLEFIN row or a cross-source-linked local row (one that adopted a bank
+     * externalId) is left untouched — deleting it would just re-import it on the next sync.
+     * Distinct from [deleteTransaction], which the sync engine uses to delete rows by id
+     * unconditionally (e.g. reconciling a stale pending row).
+     */
+    suspend fun deleteLocalTransaction(id: Long)
     suspend fun needsReviewCount(): Int
 
     // --- SimpleFIN sync + review inbox (M3a) ---

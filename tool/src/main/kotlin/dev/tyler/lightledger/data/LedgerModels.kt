@@ -11,6 +11,10 @@ data class Transaction(
     val memo: String,
     val categoryId: Long?,
     val currency: String,
+    /** True when this row carries a bank externalId (native SIMPLEFIN or a cross-source-linked
+     *  local row) — such rows re-import on the next sync, so the UI hides its delete affordance and
+     *  the repository's user-delete path refuses them (see [LedgerRepository.deleteLocalTransaction]). */
+    val synced: Boolean,
 )
 
 data class CategoryMonthTotal(

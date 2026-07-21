@@ -54,6 +54,67 @@ class LedgerRepositoryContractTest {
         assertNull(repo.getTransaction(id))
     }
 
+    // I2: a user delete must not resurrect. The resurrecting set is "rows with a non-null
+    // externalId" — native bank rows AND cross-source-linked local rows (source=MANUAL that
+    // adopted a bank externalId in a prior sync). Both re-import next sync when findByExternalId
+    // returns null, so deleteLocalTransaction must leave both in place and only remove genuinely
+    // local (externalId == null) rows.
+    @Test fun deleteLocalTransactionRemovesLocalRowsButNotSyncedOrLinkedOnes() = runTest {
+        val repo = FakeLedgerRepository()
+        repo.ensureSeeded()
+        val category = repo.listCategories().first()
+        val today = LocalDate.now().toEpochDay()
+
+        // A purely-local manual row (no externalId) — the user may delete it.
+        val localId = repo.addManualTransaction(amountMinor = -200L, payee = "Cash lunch", categoryId = category.id)
+
+        // A native bank row (externalId set) — deleting it just re-imports it next sync.
+        val accountId = repo.upsertSimpleFinAccount("acc-1", "Checking", "USD")
+        val syncedId = repo.insertExternalTransaction(
+            accountId = accountId, postedEpochDay = today, amountMinor = -500L, payee = "Bank Coffee",
+            memo = "", categoryId = category.id, status = TransactionStatus.CONFIRMED,
+            externalId = "SFX-1", pendingExternal = false, dedupHash = "h1",
+        )
+
+        // A cross-source-LINKED manual row: source=MANUAL but it adopted a bank externalId in a
+        // prior sync. It resurrects exactly like a native bank row, so it must be protected too.
+        val linkedId = repo.addManualTransaction(amountMinor = -750L, payee = "Linked Store", categoryId = category.id)
+        repo.adoptExternalId(linkedId, "SFX-2")
+
+        repo.deleteLocalTransaction(localId)
+        repo.deleteLocalTransaction(syncedId)
+        repo.deleteLocalTransaction(linkedId)
+
+        assertNull(repo.getTransaction(localId)) // local row removed
+        assertNotNull(repo.getTransaction(syncedId)) // native bank row survives
+        assertNotNull(repo.getTransaction(linkedId)) // cross-source-linked row survives
+    }
+
+    // I2: the UI hides its delete affordance when Transaction.synced is true, so the flag must use
+    // the SAME predicate as the delete gate (externalId != null) or the two diverge into either a
+    // silent no-op or a visible resurrection.
+    @Test fun transactionSyncedFlagReflectsExternalIdPresence() = runTest {
+        val repo = FakeLedgerRepository()
+        repo.ensureSeeded()
+        val category = repo.listCategories().first()
+        val today = LocalDate.now().toEpochDay()
+
+        val localId = repo.addManualTransaction(amountMinor = -200L, payee = "Cash", categoryId = category.id)
+        val accountId = repo.upsertSimpleFinAccount("acc-1", "Checking", "USD")
+        val syncedId = repo.insertExternalTransaction(
+            accountId = accountId, postedEpochDay = today, amountMinor = -500L, payee = "Bank",
+            memo = "", categoryId = category.id, status = TransactionStatus.CONFIRMED,
+            externalId = "SFX-1", pendingExternal = false, dedupHash = "h1",
+        )
+        // A linked manual row is "synced" for UI purposes too — it can resurrect.
+        val linkedId = repo.addManualTransaction(amountMinor = -750L, payee = "Linked", categoryId = category.id)
+        repo.adoptExternalId(linkedId, "SFX-2")
+
+        assertEquals(false, repo.getTransaction(localId)?.synced)
+        assertEquals(true, repo.getTransaction(syncedId)?.synced)
+        assertEquals(true, repo.getTransaction(linkedId)?.synced)
+    }
+
     @Test fun updateTransactionCategoryPersists() = runTest {
         val repo = FakeLedgerRepository()
         repo.ensureSeeded()

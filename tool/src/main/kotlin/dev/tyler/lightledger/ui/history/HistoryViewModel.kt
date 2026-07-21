@@ -75,7 +75,10 @@ class HistoryViewModel(private val repository: LedgerRepository) : LightViewMode
     fun deleteSelected() {
         val id = _uiState.value.selectedTransactionId ?: return
         viewModelScope.launch {
-            withContext(NonCancellable) { repository.deleteTransaction(id) }
+            // Gated delete: a bank-synced (or cross-source-linked) row is left in place — deleting
+            // it would only re-import it next sync (I2). The UI hides the affordance for such rows,
+            // so this is normally reached only for local rows; the gate is belt-and-suspenders.
+            withContext(NonCancellable) { repository.deleteLocalTransaction(id) }
             _uiState.value = _uiState.value.copy(selectedTransactionId = null)
             reload()
         }

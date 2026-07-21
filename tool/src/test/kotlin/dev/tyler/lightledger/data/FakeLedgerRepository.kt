@@ -162,6 +162,12 @@ class FakeLedgerRepository : LedgerRepository {
         transactions.removeAll { it.id == id }
     }
 
+    override suspend fun deleteLocalTransaction(id: Long) {
+        // Mirrors TransactionDao.deleteLocal's "WHERE id = :id AND externalId IS NULL": a row
+        // carrying a bank externalId (native SIMPLEFIN or cross-source-linked) is left in place.
+        transactions.removeAll { it.id == id && it.externalId == null }
+    }
+
     override suspend fun needsReviewCount(): Int =
         transactions.count { it.status == TransactionStatus.NEEDS_REVIEW }
 
@@ -331,6 +337,8 @@ class FakeLedgerRepository : LedgerRepository {
         memo = memo,
         categoryId = categoryId,
         currency = currency,
+        // Mirrors the DAO projection "CASE WHEN t.externalId IS NOT NULL THEN 1 ELSE 0 END".
+        synced = externalId != null,
     )
 
     private fun FakeTxn.toTxnRef() = TxnRef(

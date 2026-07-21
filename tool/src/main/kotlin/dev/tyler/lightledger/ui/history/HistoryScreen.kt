@@ -128,7 +128,13 @@ private fun DetailContent(
         LightTopBar(
             leftButton = LightBarButton.LightIcon(icon = LightIcons.BACK, onClick = onBack),
             center = LightTopBarCenter.Text(transaction.payee),
-            rightButton = LightBarButton.LightIcon(icon = LightIcons.TRASH, onClick = onDelete),
+            // A bank-synced (or cross-source-linked) row can't be deleted — it would just re-import
+            // on the next sync (I2) — so it shows no trash affordance at all.
+            rightButton = if (transaction.synced) {
+                null
+            } else {
+                LightBarButton.LightIcon(icon = LightIcons.TRASH, onClick = onDelete)
+            },
             modifier = Modifier.padding(bottom = 1f.gridUnitsAsDp()),
         )
 
