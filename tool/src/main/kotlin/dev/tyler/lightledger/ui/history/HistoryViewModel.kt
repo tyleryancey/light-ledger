@@ -9,6 +9,7 @@ import java.time.YearMonth
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class HistoryUiState(
@@ -27,11 +28,17 @@ class HistoryViewModel(private val repository: LedgerRepository) : LightViewMode
     }
 
     private fun reload() {
+        val targetMonth = _uiState.value.month
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(
-                transactions = repository.listTransactions(_uiState.value.month),
-                categories = repository.listCategories(),
-            )
+            val transactions = repository.listTransactions(targetMonth)
+            val categories = repository.listCategories()
+            _uiState.update { current ->
+                // Apply against the CURRENT state (not a pre-suspend snapshot, which would clobber a
+                // month change or a detail selection made while the query was in flight). Drop a
+                // stale reload outright: if the month moved on, a newer reload now owns the state.
+                if (current.month != targetMonth) current
+                else current.copy(transactions = transactions, categories = categories)
+            }
         }
     }
 
