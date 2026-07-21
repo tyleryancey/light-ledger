@@ -11,7 +11,10 @@ data class PastConfirmation(val normalizedPayee: String, val categoryId: Long)
 
 object RuleEngine {
     fun matchCategory(rules: List<CategoryRule>, payee: String): Long? {
-        val normalized = payee.lowercase()
+        // Normalize the incoming payee the SAME way rules are stored (DedupHash.normalizePayee:
+        // lowercase + trim + collapse whitespace + strip trailing digits), so a learned rule for
+        // e.g. "uber eats" still matches a fixed-width feed payee like "UBER   EATS 8422".
+        val normalized = DedupHash.normalizePayee(payee)
         return rules.firstOrNull { it.enabled && normalized.contains(it.payeeContains) }?.categoryId
     }
 

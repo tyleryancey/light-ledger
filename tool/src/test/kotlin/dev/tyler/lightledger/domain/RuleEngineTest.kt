@@ -30,6 +30,15 @@ class RuleEngineTest {
         assertEquals(10L, RuleEngine.matchCategory(rules, "Starbucks Coffee"))
     }
 
+    @Test fun matchesRuleStoredViaNormalizePayeeForAPaddedPayee() {
+        // Rules are stored via DedupHash.normalizePayee (collapses whitespace runs, strips trailing
+        // digits), so matchCategory must normalize the incoming payee the SAME way — else a
+        // fixed-width bank payee never re-matches its learned rule and auto-categorize dies for it.
+        val rulePayee = DedupHash.normalizePayee("UBER   EATS 8422") // -> "uber eats"
+        val rules = listOf(CategoryRule(id = 1L, payeeContains = rulePayee, categoryId = 10L, enabled = true))
+        assertEquals(10L, RuleEngine.matchCategory(rules, "UBER   EATS 8422"))
+    }
+
     @Test fun shouldCreateRuleAtThreshold() {
         val confirmations = List(3) { PastConfirmation("starbucks", 10L) }
         assertTrue(RuleEngine.shouldCreateRule(confirmations, "starbucks", 10L))
