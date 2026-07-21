@@ -73,7 +73,7 @@ The one-shot (`simplefin-sync`) and periodic (`simplefin-sync-periodic`) jobs ar
 - [x] **M3** Home's month is frozen at VM construction (`ui/home/HomeViewModel.kt:23,53-63`); on a resident device Home still shows last month after a rollover.
 - [x] **M4** `PendingSettle` greedy id-order assignment can migrate the **wrong category** when two same-amount stale pendings compete for one settled row (`simplefin/PendingSettle.kt:67-85`).
 - [x] **M5** Cross-source dedup is **currency-blind** (`data/TransactionDao.kt:116-124`) — a EUR −450 can link onto a USD −450 manual row.
-- [ ] **M6** System back bypasses `viewModel.onBackPressed()` entirely (`ui/addentry/AddEntryViewModel.kt:78-91`, `ui/history/HistoryViewModel.kt:73-79`) — multi-step back works only for on-screen buttons; system back drops typed amount/payee. *SDK-level; may need a Screen/SDK fix.*
+- [x] **M6** System back bypasses `viewModel.onBackPressed()` entirely (`ui/addentry/AddEntryViewModel.kt:78-91`, `ui/history/HistoryViewModel.kt:73-79`) — multi-step back works only for on-screen buttons; system back drops typed amount/payee. *SDK-level; may need a Screen/SDK fix.*
 
 ## ⚪ Minor
 
