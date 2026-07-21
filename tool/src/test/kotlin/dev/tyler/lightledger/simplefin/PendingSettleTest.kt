@@ -162,6 +162,31 @@ class PendingSettleTest {
         )
     }
 
+    @Test fun closerPendingClaimsTheSettledRow_evenWhenItHasTheHigherId() {
+        // M4: two same-amount stale pendings compete for one settled re-post. The settled row (day
+        // AGED) is the re-post of the pending it's DATE-CLOSEST to -- id 5 at distance 0 -- not
+        // whichever pending has the lower id (id 2 at distance 3). Greedy id-order assignment would
+        // let id 2 claim it first and migrate the WRONG category (3L) onto it; distance-first
+        // assignment migrates id 5's category (4L) instead. Ops still emit in pending-id order.
+        val fartherLowerId = txn(
+            id = 2, postedEpochDay = AGED_POSTED_DAY - 3, externalId = "OLD-2", categoryId = 3L, amountMinor = -700L,
+        )
+        val nearerHigherId = txn(
+            id = 5, postedEpochDay = AGED_POSTED_DAY, externalId = "OLD-5", categoryId = 4L, amountMinor = -700L,
+        )
+        val settledRow = settled(id = 99, postedEpochDay = AGED_POSTED_DAY, externalId = "NEW", amountMinor = -700L)
+
+        val ops = plan(pending = listOf(fartherLowerId, nearerHigherId), settledCandidates = listOf(settledRow))
+
+        assertEquals(
+            listOf(
+                SettleOp.DeleteStale(oldId = 2L),
+                SettleOp.MigrateThenDelete(oldId = 5L, newId = 99L, categoryId = 4L),
+            ),
+            ops,
+        )
+    }
+
     @Test fun stillPresentAndAged_noOp() {
         // Redundant with settledSameId_noOp by design (kept separate per the spec's matrix for
         // clarity): an aged pending whose external id is still present in the fetch is untouched,

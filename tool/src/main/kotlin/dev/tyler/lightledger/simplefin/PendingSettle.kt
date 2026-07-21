@@ -59,35 +59,52 @@ object PendingSettle {
         ageDays: Long = AGE_DAYS,
         windowDays: Long = WINDOW_DAYS,
     ): List<SettleOp> {
-        // Mutable pool: a settled candidate is removed once it's consumed by a MigrateThenDelete,
-        // so a second pending row can never migrate onto the same settled row.
-        val candidatePool = settledCandidates.toMutableList()
-        val ops = mutableListOf<SettleOp>()
-
-        for (p in pending.sortedBy { it.id }) {
+        // Eligible pending rows (in id order): aged past [ageDays], covered by the fetch window,
+        // and vanished from the feed. Only these can reconcile; the three guards mirror §6.2.6.
+        val eligible = pending.sortedBy { it.id }.filter { p ->
             val aged = p.postedEpochDay <= syncEpochDay - ageDays
             val fetchCovered = p.postedEpochDay >= fetchStartEpochDay
             val vanished = p.externalId != null && p.externalId !in fetchedExternalIds
-            if (!aged || !fetchCovered || !vanished) continue
+            aged && fetchCovered && vanished
+        }
 
-            val match = candidatePool
-                .filter { s ->
-                    s.amountMinor == p.amountMinor &&
-                        abs(s.postedEpochDay - p.postedEpochDay) <= windowDays &&
-                        s.id != p.id &&
-                        s.categoryId == null // I-1: never migrate onto (and thus overwrite) an already-categorized row
-                }
-                .minWithOrNull(compareBy({ s -> abs(s.postedEpochDay - p.postedEpochDay) }, { s -> s.id }))
-
+        // Distance-first assignment (M4): a settled re-post belongs to the pending row it is
+        // DATE-CLOSEST to, not whichever pending happens to have the lowest id. Build every valid
+        // migrate pair and assign them closest-first so a lower-id pending can't steal another
+        // pending's re-post and migrate the wrong category onto it. A pair is valid only for a
+        // user-confirmed + categorized pending against an *uncategorized* same-amount, in-window
+        // settled row (a genuine re-post is always freshly uncategorized -- I-1 -- so an already-
+        // categorized candidate is a coincidentally distinct transaction we must not clobber).
+        val migratePairs = eligible.flatMap { p ->
             val categoryId = p.categoryId
-            ops += if (match != null && p.status == TransactionStatus.CONFIRMED && categoryId != null) {
-                candidatePool.remove(match)
-                SettleOp.MigrateThenDelete(oldId = p.id, newId = match.id, categoryId = categoryId)
+            if (p.status != TransactionStatus.CONFIRMED || categoryId == null) return@flatMap emptyList()
+            settledCandidates.filter { s ->
+                s.amountMinor == p.amountMinor &&
+                    abs(s.postedEpochDay - p.postedEpochDay) <= windowDays &&
+                    s.id != p.id &&
+                    s.categoryId == null
+            }.map { s -> Triple(p, s, abs(s.postedEpochDay - p.postedEpochDay)) }
+        }.sortedWith(compareBy({ it.third }, { it.first.id }, { it.second.id }))
+
+        val settledByPending = mutableMapOf<Long, Long>() // pending id -> claimed settled id
+        val consumedPending = mutableSetOf<Long>()
+        val consumedSettled = mutableSetOf<Long>()
+        for ((p, s, _) in migratePairs) {
+            if (p.id in consumedPending || s.id in consumedSettled) continue
+            consumedPending += p.id
+            consumedSettled += s.id
+            settledByPending[p.id] = s.id
+        }
+
+        // Emit one op per eligible pending, in id order: a matched pending migrates its category
+        // onto its claimed settled row; every other eligible pending is deleted as stale.
+        return eligible.map { p ->
+            val settledId = settledByPending[p.id]
+            if (settledId != null) {
+                SettleOp.MigrateThenDelete(oldId = p.id, newId = settledId, categoryId = p.categoryId!!)
             } else {
                 SettleOp.DeleteStale(oldId = p.id)
             }
         }
-
-        return ops
     }
 }
