@@ -143,15 +143,9 @@ class RoomLedgerRepository private constructor(
         name: String,
         currency: String,
     ): Long = withContext(Dispatchers.IO) {
-        val existing = accountDao.findByExternalId(externalId)
-        if (existing != null) {
-            accountDao.updateAccount(existing.id, name, currency)
-            existing.id
-        } else {
-            accountDao.insert(
-                AccountEntity(name = name, kind = AccountKind.SIMPLEFIN, currency = currency, externalId = externalId),
-            )
-        }
+        // Atomic find-then-insert/update (see AccountDao.upsertSimpleFin) — closes the concurrent-
+        // sync check-then-insert race that could otherwise duplicate a bank account.
+        accountDao.upsertSimpleFin(externalId, name, currency)
     }
 
     override suspend fun findTransactionByExternal(externalId: String): TxnRef? =

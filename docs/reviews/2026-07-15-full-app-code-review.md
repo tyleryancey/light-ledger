@@ -35,7 +35,7 @@ Three compounding defects in one flow:
 `data/AccountEntity.kt:6-15` (no index on `externalId`) + `data/RoomLedgerRepository.kt:141-155` (query-then-insert upsert) + `ui/settings/SettingsScreen.kt:126,136-141` and `ui/home/HomeScreen.kt:75-82`.
 The one-shot (`simplefin-sync`) and periodic (`simplefin-sync-periodic`) jobs are **distinct WorkManager unique-work slots invoking the same handler with no mutual exclusion**; Home's due-guard checks only the one-shot slot. Two concurrent passes both see `findByExternalId == null` → two account rows → each inserts the full txn set under its own `accountId` (the `(accountId, externalId)` index doesn't cross-fire) → **every transaction permanently double-counted**, and Settings lists the bank twice.
 **Fix:** unique index on `accounts.externalId` + transactional/insert-or-ignore upsert; make the due-check consult both slots (or serialize the runner).
-- [ ] **H1 fixed**
+- [x] **H1 fixed** (A)+(B) — transactional @Transaction upsert (SQLite serializes writers) + unique index on accounts.externalId (schema v2, destructiveMigration opt-in in buildDatabase). Build/codegen-verified.
 
 ### H2 — Single-use SimpleFIN token claim runs in a cancellable scope
 `ui/settings/SimpleFinConnectViewModel.kt:61-66`. `submit()` runs claim → encrypt → `dataStore.edit` in `viewModelScope`; `goBack()` → `destroy()` → `viewModelStore.clear()` cancels it. A pop (incl. system back) or process death mid-claim **burns the single-use setup token** with nothing persisted and no error surfaced — the user must fetch a brand-new token.

@@ -31,7 +31,7 @@ private const val WATERMARK_OVERLAP_S = 7L * 24 * 3600
 @LightJob(SIMPLEFIN_SYNC_JOB_KEY)
 val simpleFinSyncJob: LightJobHandler = { ctx, _ ->
     val repo = RoomLedgerRepository.getInstance {
-        ctx.buildDatabase(LedgerDatabase::class.java, RoomLedgerRepository.DATABASE_NAME)
+        ctx.buildDatabase(LedgerDatabase::class.java, RoomLedgerRepository.DATABASE_NAME, destructiveMigration = true)
     }
     val prefs = ctx.dataStore.data.first()
     val blob = prefs[LedgerPreferences.ACCESS_BLOB]

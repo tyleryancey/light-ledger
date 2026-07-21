@@ -11,7 +11,9 @@ import androidx.room.RoomDatabase
         RuleEntity::class,
         CsvProfileEntity::class,
     ],
-    version = 1,
+    // v2: unique index on accounts.externalId (H1). Pre-release, so the builder opts into
+    // destructiveMigration (see buildDatabase call sites) rather than shipping a 1->2 migration.
+    version = 2,
     exportSchema = false,
 )
 abstract class LedgerDatabase : RoomDatabase() {

@@ -51,7 +51,7 @@ import dev.tyler.lightledger.ui.shared.collectSyncJobState
 class HomeScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeViewModel>(sealedActivity) {
 
     private val repository = RoomLedgerRepository.getInstance {
-        lightContext.buildDatabase(LedgerDatabase::class.java, RoomLedgerRepository.DATABASE_NAME)
+        lightContext.buildDatabase(LedgerDatabase::class.java, RoomLedgerRepository.DATABASE_NAME, destructiveMigration = true)
     }
 
     override val viewModelClass: Class<HomeViewModel>
