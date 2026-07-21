@@ -220,6 +220,16 @@ class RoomLedgerRepository private constructor(
         Unit
     }
 
+    override suspend fun migratePendingSettlement(oldId: Long, newId: Long, categoryId: Long): Unit =
+        withContext(Dispatchers.IO) {
+            // Atomic: confirm the settled re-post with the user's category AND delete the stale
+            // pending row as one transaction, so a crash between them can't leave both rows (N1).
+            db.withTransaction {
+                transactionDao.confirm(newId, categoryId)
+                transactionDao.delete(oldId)
+            }
+        }
+
     override suspend fun pastConfirmations(): List<PastConfirmation> = withContext(Dispatchers.IO) {
         transactionDao.listConfirmedPayeeCategory().map {
             PastConfirmation(normalizedPayee = DedupHash.normalizePayee(it.payee), categoryId = it.categoryId)

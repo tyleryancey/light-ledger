@@ -77,7 +77,7 @@ The one-shot (`simplefin-sync`) and periodic (`simplefin-sync-periodic`) jobs ar
 
 ## ⚪ Minor
 
-- [ ] **N1** `MigrateThenDelete` is two writes (`simplefin/SimpleFinSyncRunner.kt:152-155`) — a crash/REPLACE-cancel between them double-counts until the next sync (self-healing).
+- [x] **N1** `MigrateThenDelete` is two writes (`simplefin/SimpleFinSyncRunner.kt:152-155`) — a crash/REPLACE-cancel between them double-counts until the next sync (self-healing).
 - [x] **N2** `HomeViewModel.reload()` stale-receiver clobbers `onShowTick` (`ui/home/HomeViewModel.kt:56-61`).
 - [x] **N3** Category add can double-fire (keyboard return + bottom-bar button) → duplicate categories (`ui/categories/CategoriesScreen.kt:59-63`); no name dedupe in `addCategory`.
 - [ ] **N4** Tapping a category row **silently archives it** — unlabeled, unconfirmed, no unarchive path (`ui/categories/CategoriesScreen.kt:82-85`).

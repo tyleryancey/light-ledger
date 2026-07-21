@@ -163,10 +163,8 @@ class SimpleFinSyncRunner(
 
             for (op in settleOps) {
                 when (op) {
-                    is SettleOp.MigrateThenDelete -> {
-                        repo.confirmReview(op.newId, op.categoryId)
-                        repo.deleteTransaction(op.oldId)
-                    }
+                    is SettleOp.MigrateThenDelete ->
+                        repo.migratePendingSettlement(op.oldId, op.newId, op.categoryId)
 
                     is SettleOp.DeleteStale -> repo.deleteTransaction(op.oldId)
                 }

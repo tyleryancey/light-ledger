@@ -68,6 +68,13 @@ interface LedgerRepository {
     /** Assign a category and mark a NEEDS_REVIEW row CONFIRMED. */
     suspend fun confirmReview(id: Long, categoryId: Long)
 
+    /**
+     * Apply a pending-settle migration atomically: confirm the re-posted settled row ([newId])
+     * with [categoryId] AND delete the stale pending row ([oldId]) in one transaction, so a crash
+     * between the two writes can't leave both rows (a transient double-count until the next sync).
+     */
+    suspend fun migratePendingSettlement(oldId: Long, newId: Long, categoryId: Long)
+
     /** All CONFIRMED payee/category pairs (payee normalized) for 3-strike rule learning. */
     suspend fun pastConfirmations(): List<PastConfirmation>
 

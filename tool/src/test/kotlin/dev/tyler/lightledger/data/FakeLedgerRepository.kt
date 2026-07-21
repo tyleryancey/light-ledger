@@ -267,6 +267,12 @@ class FakeLedgerRepository : LedgerRepository {
         }
     }
 
+    // Mirrors RoomLedgerRepository.migratePendingSettlement's atomic confirm(newId)+delete(oldId).
+    override suspend fun migratePendingSettlement(oldId: Long, newId: Long, categoryId: Long) {
+        confirmReview(newId, categoryId)
+        deleteTransaction(oldId)
+    }
+
     override suspend fun pastConfirmations(): List<PastConfirmation> =
         transactions.filter { it.status == TransactionStatus.CONFIRMED && it.categoryId != null }
             .map { PastConfirmation(normalizedPayee = DedupHash.normalizePayee(it.payee), categoryId = it.categoryId!!) }
