@@ -170,6 +170,21 @@ class LightSdkPlugin : Plugin<Project> {
         }
 
         /**
+         * Unit-test dependencies never reach the shipped APK or any published artifact, so they
+         * sit outside the substitution guard's scope (which protects the shipped/published
+         * outputs). Matches both the declarable unit-test configs (`testImplementation`,
+         * `testDebugImplementation`, `testCompileOnly`, ...) and the resolvable unit-test
+         * classpaths (`debugUnitTestRuntimeClasspath`, `releaseUnitTestCompileClasspath`, ...).
+         *
+         * Deliberately does NOT exempt `testFixtures*` (published to consumers) or `androidTest*`
+         * (instrumented; kept under the guard) — those can reach a shipped/consumed surface.
+         */
+        fun isUnitTestConfig(name: String): Boolean {
+            if (name.startsWith("testFixtures")) return false
+            return name.startsWith("test") || name.contains("UnitTest")
+        }
+
+        /**
          * Pure-function form of the per-line source check. Returns one
          * violation message per problem found in the line.
          */
@@ -415,7 +430,7 @@ class LightSdkPlugin : Plugin<Project> {
         val pluginJar = ownPluginJar()
 
         project.configurations
-            .filter { it.isCanBeDeclared && !isInternalConfig(it.name) }
+            .filter { it.isCanBeDeclared && !isInternalConfig(it.name) && !isUnitTestConfig(it.name) }
             .forEach { config ->
                 val isKsp = isKspConfig(config.name)
                 config.dependencies.forEach { dep ->
@@ -462,7 +477,7 @@ class LightSdkPlugin : Plugin<Project> {
 
     private fun validateResolvedDependencies(project: Project, violations: MutableList<String>) {
         project.configurations
-            .filter { it.isCanBeResolved && !isInternalConfig(it.name) }
+            .filter { it.isCanBeResolved && !isInternalConfig(it.name) && !isUnitTestConfig(it.name) }
             .forEach { config ->
                 val resolved = try {
                     config.resolvedConfiguration.firstLevelModuleDependencies

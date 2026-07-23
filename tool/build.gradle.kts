@@ -49,6 +49,12 @@ android {
         sourceCompatibility = JavaVersion.toVersion(rootProject.ext["jvmTarget"] as String)
         targetCompatibility = JavaVersion.toVersion(rootProject.ext["jvmTarget"] as String)
     }
+
+    testOptions {
+        // Robolectric needs the merged manifest + resources to bootstrap an Android runtime for the
+        // in-memory-Room DAO tests (T2 — validates the real SQLite semantics of the queries).
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 kotlin {
@@ -71,4 +77,6 @@ dependencies {
     implementation(libs.androidx.work.runtime)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
 }

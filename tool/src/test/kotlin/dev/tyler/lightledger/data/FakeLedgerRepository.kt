@@ -66,8 +66,11 @@ class FakeLedgerRepository : LedgerRepository {
         categories.filterNot { it.id in archivedCategoryIds }
 
     override suspend fun addCategory(name: String): Category {
-        // Mirrors RoomLedgerRepository.addCategory's case-insensitive dedupe against ACTIVE
-        // categories (DAO findActiveByName, COLLATE NOCASE) so a double-fired add can't duplicate.
+        // Approximates RoomLedgerRepository.addCategory's dedupe against ACTIVE categories (DAO
+        // findActiveByName, COLLATE NOCASE) so a double-fired add can't duplicate. NOTE: Kotlin's
+        // ignoreCase folds Unicode while SQLite NOCASE folds ASCII only, so this fake dedupes a
+        // case-differing accented name (e.g. "École"/"école") that the real DB would keep distinct
+        // — a benign over-approximation, pinned by LedgerDaoRoomTest.
         categories.firstOrNull { it.name.equals(name, ignoreCase = true) && it.id !in archivedCategoryIds }
             ?.let { return it }
         val category = Category(id = categoryIds.getAndIncrement(), name = name, sortOrder = categories.size)

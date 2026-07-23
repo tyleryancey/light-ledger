@@ -374,6 +374,34 @@ class LightSdkPluginValidationTest {
         )
     }
 
+    // ---------------------------------------------------------------------
+    // Unit-test config exemption (dependency-guard scope)
+    // ---------------------------------------------------------------------
+
+    @Test
+    fun `unit-test configs are exempt from the dependency guard`() {
+        // Declarable unit-test configs...
+        assertTrue(LightSdkPlugin.isUnitTestConfig("testImplementation"))
+        assertTrue(LightSdkPlugin.isUnitTestConfig("testDebugImplementation"))
+        assertTrue(LightSdkPlugin.isUnitTestConfig("testRuntimeOnly"))
+        // ...and the resolvable unit-test classpaths (where the substitution check runs).
+        assertTrue(LightSdkPlugin.isUnitTestConfig("debugUnitTestRuntimeClasspath"))
+        assertTrue(LightSdkPlugin.isUnitTestConfig("releaseUnitTestCompileClasspath"))
+    }
+
+    @Test
+    fun `shipped, published, and instrumented configs stay under the guard`() {
+        // These reach the APK or a consumer, so the substitution guard must still cover them.
+        assertFalse(LightSdkPlugin.isUnitTestConfig("implementation"))
+        assertFalse(LightSdkPlugin.isUnitTestConfig("releaseRuntimeClasspath"))
+        assertFalse(LightSdkPlugin.isUnitTestConfig("debugCompileClasspath"))
+        // Instrumented tests run on a device but aren't unit tests — stay guarded.
+        assertFalse(LightSdkPlugin.isUnitTestConfig("androidTestImplementation"))
+        assertFalse(LightSdkPlugin.isUnitTestConfig("androidTestDebugRuntimeClasspath"))
+        // testFixtures* is published to consumers — stay guarded.
+        assertFalse(LightSdkPlugin.isUnitTestConfig("testFixturesImplementation"))
+    }
+
     @Test
     fun `kspPlugin internals remain excluded`() {
         // KSP's own classpath wiring uses kspPlugin* — those are still
