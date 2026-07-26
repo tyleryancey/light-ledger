@@ -25,8 +25,14 @@ import kotlin.test.assertTrue
 // Use the stock Application, not the manifest's LightSdkApplication: its onCreate() does
 // UnifiedPush push-registration that needs the Android KeyStore (unsupported under Robolectric).
 // These DAO tests only need a Context to build the in-memory Room DB.
+//
+// sdk must be >= rootProject.ext["minSdk"] (34 as of the 2026-07-26 upstream sync, was 33):
+// Robolectric's PackageParser reads the merged manifest's minSdkVersion and refuses to parse an
+// APK that "requires newer sdk version" than the SDK level it is simulating. It can't simply
+// follow targetSdk (36) either — that is beyond Robolectric 4.14.1's supported range — so this
+// stays pinned, tracking minSdk.
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33], application = android.app.Application::class)
+@Config(sdk = [34], application = android.app.Application::class)
 class LedgerDaoRoomTest {
     private lateinit var db: LedgerDatabase
     private lateinit var accountDao: AccountDao
