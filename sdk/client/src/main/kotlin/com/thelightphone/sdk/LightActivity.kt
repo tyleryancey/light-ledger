@@ -134,18 +134,7 @@ class LightActivity internal constructor() : ComponentActivity() {
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    // Route system back through the current screen's goBack() so it consults
-                    // viewModel.onBackPressed() exactly like an on-screen back button. Otherwise a
-                    // multi-step screen (e.g. AddEntry's category grid -> amount entry) is popped
-                    // outright on system back, dropping in-progress input, while the on-screen back
-                    // button handles it correctly (M6). Screens whose VM returns the default false
-                    // fall through to the plain pop, unchanged.
-                    val screen = currentScreen.value?.screen
-                    if (screen != null) {
-                        screen.goBack()
-                    } else {
-                        goBack()
-                    }
+                    goBack()
                 }
             }
         )
